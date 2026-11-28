@@ -48,6 +48,13 @@ function validateManifest(m) {
     if (!(Number.isInteger(clip.frames) && clip.frames > 0)) fail(`clip "${name}" needs a frame count`);
     if ('flipsFacing' in clip && typeof clip.flipsFacing !== 'boolean') fail(`clip "${name}": flipsFacing must be true or false`);
   }
+  for (const [name, clip] of Object.entries(m.clips)) {
+    if (!('exitFrames' in clip)) continue;
+    const ok = Array.isArray(clip.exitFrames) && clip.exitFrames.every((r) => Array.isArray(r) && r.length === 2
+      && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= 0 && r[0] <= r[1]
+      && (!Number.isInteger(clip.frames) || r[1] < clip.frames));
+    if (!ok) fail(`clip "${name}": exitFrames must be [[from, to], ...] frame ranges inside the clip`);
+  }
   for (const pose of POSES) {
     if (typeof m.poses[pose] !== 'string' || !/^[\w.-]+\.png$/.test(m.poses[pose])) {
       fail(`pose "${pose}" needs a .png file name`);

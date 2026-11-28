@@ -188,6 +188,10 @@ into her exact poses, writes `assets/clip_name.webm`, and prints the manifest
 entry to add. It refuses a video whose first or last frame is too different
 from her standing pose to join seamlessly.
 
+After adding the manifest entry, run `node tools/exit-frames.js`. It records the
+frames where she is back in each clip's end pose, so she can stop there early
+when you call her.
+
 ## Tips
 
 - If your tool can only take a first frame, make the clip a bit longer than needed. I can find

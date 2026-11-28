@@ -337,6 +337,7 @@
       if (this.pose === 'sleep' || this.dragging) return; // a sleeping dog lets it lie
       this.fetchToy = true;
       this.notify();
+      this.hurry();
     }
 
     // Walk up to the ball and play with it (play-bow and nudges, which send
@@ -479,9 +480,27 @@
 
     // ------------------------------------------------------------ inputs
 
-    request(type, extra = {}) {
-      this.pending = { ...extra, type };
+    // Something for her to do next. Unless quiet (noticing the mouse), it
+    // comes from you, so she hurries to answer (see hurry()).
+    request(type, { quiet = false, ...extra } = {}) {
+      this.pending = { ...extra, type, urgent: !quiet };
       this.notify();
+      if (!quiet) this.hurry();
+    }
+
+    // You asked for something (or threw her ball) and are waiting for her.
+    urgent() {
+      return Boolean((this.pending && this.pending.urgent) || this.fetchToy);
+    }
+
+    // Answer sooner without a visible jump: the clip she is playing speeds up
+    // until she is back in its end pose, then stops there (its exitFrames;
+    // clips without them, such as walking strides, play on as usual).
+    hurry() {
+      if (!this.player.playing || this.dragging || this.carrying) return;
+      const rates = this.config.hurryRates;
+      const rate = rates[this.player.playing] || rates.default;
+      this.player.cutShort(rate);
     }
 
     click() {
@@ -513,12 +532,12 @@
     notice() {
       if (!this.prefs.noticeMouse || this.follow || this.treat) return;
       if (this.dragging || this.pose === 'sleep' || this.pending) return;
-      if (this.pose === 'gaze') return; // already looking at you
+      if (this.pose === 'gaze' || this.player.playing === 'gaze_in') return; // already looking at you
       if (this.walk && this.walk.target !== null) return; // already coming to you
       const now = Date.now();
       if (now - this.lastNotice < this.config.noticeCooldownMs) return;
       this.lastNotice = now;
-      this.request(this.maybeTrick('head_tilt', this.config.headTiltShare, 'look'));
+      this.request(this.maybeTrick('head_tilt', this.config.headTiltShare, 'look'), { quiet: true });
     }
 
     // Is window x within noticeRadiusPx of her body (not her centre)?
@@ -822,8 +841,12 @@
       else await this.standStep(req);
     }
 
-    async playClip(name, options) {
-      await this.player.play(name, options);
+    // hurried (default: whether you are waiting for her) makes the clip
+    // hurry to its end pose as soon as it starts (see hurry()).
+    async playClip(name, { hurried = this.urgent(), ...options } = {}) {
+      const playing = this.player.play(name, options);
+      if (hurried) this.hurry();
+      await playing;
       this.pose = this.manifest.clips[name].endPose;
       this.lastPlayed = name;
     }
@@ -972,20 +995,15 @@
 
     // Sits down, turns and gazes at you for a while (gazeSeconds), then turns
     // back and stands up. Anything that needs her (a click, a call, you going
-    // idle) ends the gaze at the end of the current loop, and she gets up a
-    // little quicker.
+    // idle) ends the gaze; when it is you asking, she gets up quicker.
     async gaze() {
       const [lo, hi] = this.config.gazeSeconds;
       const end = Date.now() + L.randRange(this.rng, lo, hi) * 1000;
       try {
         await this.playClip('gaze_in');
-        let called = Boolean(this.pending || this.userIdle);
-        if (!called) {
+        if (!this.pending && !this.userIdle) {
           const timer = setTimeout(() => this.player.endLoop(), Math.max(0, end - Date.now()));
-          this.onNotify = () => {
-            called = true;
-            this.player.endLoop();
-          };
+          this.onNotify = () => this.player.endLoop();
           try {
             await this.playClip('gaze_loop', { loop: true });
           } finally {
@@ -993,7 +1011,7 @@
             this.onNotify = null;
           }
         }
-        await this.playClip('gaze_out', { rate: called ? this.config.gazeHurryRate : 1 });
+        await this.playClip('gaze_out');
       } catch (err) {
         if (err instanceof Interrupt) this.pose = 'stand'; // cut short (a grab, hidden): back on her feet
         throw err;
@@ -1019,14 +1037,15 @@
       await this.playClip('lie_down');
     }
 
-    async wakeUp() {
+    // hurried: woken by you, she gets up a little more briskly.
+    async wakeUp({ hurried = false } = {}) {
       this.idleSleep = false;
-      await this.playClip('wake_up');
+      await this.playClip('wake_up', { hurried });
     }
 
     async sleepStep(req) {
       if (req && req.type !== 'nap') {
-        await this.wakeUp();
+        await this.wakeUp({ hurried: Boolean(req.urgent) });
         if (req.type !== 'wake' && !this.pending) this.pending = req; // e.g. click: wake_up then happy
         return;
       }

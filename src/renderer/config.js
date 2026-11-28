@@ -39,11 +39,14 @@
     runSpeedShare: 0.5,
     yawnBeforeNap: 0.5, // yawn before lying down (sometimes)
     // Now and then she sits and gazes at you for a while (the gaze clips, cut
-    // from sit) instead of the quick look. gazeHurryRate: how fast she gets
-    // up when something needs her.
+    // from sit) instead of the quick look.
     gazeWeight: 8,
     gazeSeconds: [8, 30],
-    gazeHurryRate: 1.6,
+    // When you click her or give her a command mid-action, the clip she is
+    // playing speeds up to this rate until she is back on her feet, and she
+    // answers from there (clips' exitFrames). Gentler for stopping a walk or
+    // a run (her feet must not skid) and for waking up and lying down.
+    hurryRates: Object.freeze({ default: 1.8, walk_stop: 1.4, run_stop: 1.4, wake_up: 1.5, lie_down: 1.5 }),
     headTiltShare: 0.4, // noticing you: head tilt instead of a look
     rollOverShare: 0.35, // petting: roll over for a belly rub instead of a wag
     pawShare: 0.3, // clicking her: offer a paw instead of a wag

@@ -51,6 +51,11 @@
     fadeInPx: 40, // flakes fade in over the top of the window
   });
 
+  // Is frame index inside one of the [from, to] ranges?
+  function inRanges(ranges, index) {
+    return ranges.some(([from, to]) => index >= from && index <= to);
+  }
+
   // 0..1 -> 0..1 with a couple of small bounces at the end.
   function easeOutBounce(t) {
     const n = 7.5625;
@@ -490,6 +495,30 @@
     // Let a looping clip finish its current cycle and then end.
     endLoop() {
       if (this.active) this.active.video.loop = false;
+    }
+
+    // Ends the playing clip early, at the next of its exitFrames (frames where
+    // she is already back in the clip's end pose, from the manifest), playing
+    // it at `rate` until then. The clip resolves as if it had played to the
+    // end, and the frame it stops on fades out over whatever comes next.
+    // Returns false (and changes nothing) if the clip has no exitFrames.
+    cutShort(rate) {
+      const a = this.active;
+      const exits = a && this.manifest.clips[a.name].exitFrames;
+      if (!exits) return false;
+      a.exits = exits;
+      a.video.loop = false;
+      if (inRanges(exits, a.lastIndex)) {
+        this._cutHere(a);
+        return true;
+      }
+      if (rate > a.rate) this.setRate(rate);
+      return true;
+    }
+
+    _cutHere(a) {
+      this._keepForFade(a);
+      this._finish(a, null);
     }
 
     // Change how fast the playing clip plays from now on.
@@ -1160,6 +1189,10 @@
           if (a.onFrame) a.onFrame({ prevIndex: a.lastIndex, index, wrapped, frames: a.frames });
           a.lastIndex = index;
           a.lastShownAt = now;
+          if (a.exits && inRanges(a.exits, index)) {
+            this._cutHere(a); // back in her end pose: stop here (see cutShort)
+            return;
+          }
           this.source = video;
           this.draw();
         } catch (err) {

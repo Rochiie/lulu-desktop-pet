@@ -110,6 +110,18 @@ test('clips may use extra poses, but only ones the manifest has a picture for', 
   assert.throws(() => validateManifest(m), /clip "pickup_lift" needs startPose\/endPose from "poses"/);
 });
 
+test('exit frames must be frame ranges inside the clip', () => {
+  const load = () => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'manifest.json'), 'utf8'));
+  for (const bad of [[[0, 121]], [[5, 2]], [[-1, 3]], [3, 4], 'all']) {
+    const m = load();
+    m.clips.sit.exitFrames = bad;
+    assert.throws(() => validateManifest(m), /clip "sit": exitFrames/, JSON.stringify(bad));
+  }
+  const m = load();
+  assert.ok(m.clips.sit.exitFrames.length >= 2, 'sit can be left near its start and its end');
+  assert.equal(m.clips.walk_loop.exitFrames, undefined, 'walking strides always play out');
+});
+
 test('new preferences have safe ranges and defaults', () => {
   const { prefsFor } = require('../src/main/settings');
   const bad = sanitize({ tripChance: 2, lookMultiplier: 0, moodStrength: -1, followSeconds: 9999, noticeMouse: 'no', walkIn: 1 });

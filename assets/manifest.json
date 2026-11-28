@@ -30,7 +30,13 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot; speed ramps walkSpeed -> 0",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          35,
+          58
+        ]
+      ]
     },
     "sniff": {
       "file": "sniff.webm",
@@ -39,7 +45,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot, stationary",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          12
+        ],
+        [
+          101,
+          120
+        ]
+      ]
     },
     "happy": {
       "file": "happy.webm",
@@ -48,7 +64,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot, played when clicked: tail wag and small hop",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          20
+        ],
+        [
+          82,
+          120
+        ]
+      ]
     },
     "sit": {
       "file": "sit.webm",
@@ -57,7 +83,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: sits, stays, stands",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          9
+        ],
+        [
+          103,
+          120
+        ]
+      ]
     },
     "look": {
       "file": "look.webm",
@@ -66,7 +102,21 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: looks at the user, small wag",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          13
+        ],
+        [
+          16,
+          19
+        ],
+        [
+          77,
+          120
+        ]
+      ]
     },
     "lie_down": {
       "file": "lie_down.webm",
@@ -75,7 +125,13 @@
       "startPose": "stand",
       "endPose": "sleep",
       "use": "one-shot transition",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          81,
+          120
+        ]
+      ]
     },
     "sleep_loop": {
       "file": "sleep_loop.webm",
@@ -84,7 +140,13 @@
       "startPose": "sleep",
       "endPose": "sleep",
       "use": "loop seamlessly",
-      "loop": true
+      "loop": true,
+      "exitFrames": [
+        [
+          0,
+          119
+        ]
+      ]
     },
     "wake_up": {
       "file": "wake_up.webm",
@@ -93,7 +155,13 @@
       "startPose": "sleep",
       "endPose": "stand",
       "use": "one-shot transition",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          103,
+          120
+        ]
+      ]
     },
     "stretch": {
       "file": "stretch.webm",
@@ -102,7 +170,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: play bow then shake",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          13
+        ],
+        [
+          108,
+          120
+        ]
+      ]
     },
     "turn": {
       "file": "turn.webm",
@@ -121,7 +199,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: turns a full circle on the spot (before lying down)",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          7
+        ],
+        [
+          61,
+          68
+        ]
+      ]
     },
     "head_tilt": {
       "file": "head_tilt.webm",
@@ -130,7 +218,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: turns her head to you and tilts it",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          4
+        ],
+        [
+          50,
+          62
+        ]
+      ]
     },
     "beg": {
       "file": "beg.webm",
@@ -139,7 +237,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: sits up and begs (before a treat)",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          3
+        ],
+        [
+          99,
+          112
+        ]
+      ]
     },
     "paw": {
       "file": "paw.webm",
@@ -148,7 +256,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: sits and offers a paw",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          13
+        ],
+        [
+          101,
+          114
+        ]
+      ]
     },
     "roll_over": {
       "file": "roll_over.webm",
@@ -157,7 +275,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: rolls onto her back for a belly rub",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          7
+        ],
+        [
+          104,
+          114
+        ]
+      ]
     },
     "play": {
       "file": "play.webm",
@@ -166,7 +294,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: play-bow and playful nudging",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          4
+        ],
+        [
+          93,
+          109
+        ]
+      ]
     },
     "yawn": {
       "file": "yawn.webm",
@@ -175,7 +313,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: a big sleepy yawn",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          39
+        ],
+        [
+          96,
+          111
+        ]
+      ]
     },
     "scratch": {
       "file": "scratch.webm",
@@ -184,7 +332,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: sits and scratches an ear with a hind leg",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          6
+        ],
+        [
+          104,
+          116
+        ]
+      ]
     },
     "dig": {
       "file": "dig.webm",
@@ -193,7 +351,17 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: digs at the floor with both front paws",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          0,
+          12
+        ],
+        [
+          81,
+          90
+        ]
+      ]
     },
     "run_start": {
       "file": "run_start.webm",
@@ -220,7 +388,13 @@
       "startPose": "stand",
       "endPose": "stand",
       "use": "one-shot: slows from a gallop to standing",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          62,
+          82
+        ]
+      ]
     },
     "stand_idle": {
       "file": "stand_idle.webm",
@@ -265,7 +439,13 @@
       "startPose": "stand",
       "endPose": "gaze",
       "use": "one-shot: sits down and turns to look at you (from sit, frames 0-68)",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          40,
+          68
+        ]
+      ]
     },
     "gaze_loop": {
       "file": "gaze_loop.webm",
@@ -274,7 +454,13 @@
       "startPose": "gaze",
       "endPose": "gaze",
       "use": "sitting, gazing at you: loop seamlessly (sit frames 69-51-68, there and back)",
-      "loop": true
+      "loop": true,
+      "exitFrames": [
+        [
+          0,
+          35
+        ]
+      ]
     },
     "gaze_out": {
       "file": "gaze_out.webm",
@@ -283,7 +469,13 @@
       "startPose": "gaze",
       "endPose": "stand",
       "use": "one-shot: turns back and stands up (from sit, frames 69-120)",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          34,
+          51
+        ]
+      ]
     }
   },
   "notes": "All clips: transparent VP9 WebM (alpha), 24fps, same canvas size and same ground line, Lulu facing right. Flip horizontally for left-facing.",

@@ -27,6 +27,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets',
 const EXTENTS = { back: 200, front: 150 }; // clip pixels
 const SLEEP_EXTENTS = { back: 190, front: 110 }; // her lying pose, clip pixels
 
+const inExits = (ranges, index) => ranges.some(([from, to]) => index >= from && index <= to);
+
 class FakePlayer {
   constructor() {
     this.active = null;
@@ -124,6 +126,30 @@ class FakePlayer {
     if (this.active) (this.rateChanges = this.rateChanges || []).push({ name: this.active.name, rate });
   }
 
+  // Like the real player: stop at the next exit frame (or now, if on one).
+  cutShort(rate) {
+    const a = this.active;
+    const exits = a && manifest.clips[a.name].exitFrames;
+    if (!exits) return false;
+    (this.hurries = this.hurries || []).push({ name: a.name, at: a.index, rate });
+    a.exits = exits;
+    a.loop = false;
+    if (inExits(exits, a.index)) this.cut(a, a.index);
+    return true;
+  }
+
+  cut(a, index) {
+    (this.cuts = this.cuts || []).push({ name: a.name, at: index });
+    this.finish(a, null);
+  }
+
+  // Resolves when clip `name` reaches frame `index`.
+  atFrame(name, index) {
+    return new Promise((resolve) => {
+      (this.frameWaiters = this.frameWaiters || []).push({ name, index, resolve });
+    });
+  }
+
   turn({ onFlip }) {
     if (this.active || this.turning) return Promise.reject(new Error('turn while busy'));
     this.history.push('(turn)');
@@ -180,6 +206,16 @@ class FakePlayer {
           return;
         }
         a.index = next;
+        if (a.exits && inExits(a.exits, next)) {
+          this.cut(a, next);
+          return;
+        }
+        this.frameWaiters = (this.frameWaiters || []).filter((w) => {
+          if (w.name !== name || w.index !== next) return true;
+          w.resolve();
+          return false;
+        });
+        if (a.done) return; // stopped by a frame waiter
         setImmediate(tick);
       };
       setImmediate(tick);
@@ -1050,7 +1086,80 @@ test('a click while she gazes: she gets up a little quicker, then wags', async (
   const h = t.player.history;
   const out = h.indexOf('gaze_out');
   assert.equal(h[out + 1], 'happy');
-  assert.equal(t.player.rates[out], globalThis.LuluConfig.gazeHurryRate);
+  const cuts = Object.fromEntries(t.player.cuts.map((c) => [c.name, c.at]));
+  assert.ok(cuts.gaze_loop <= 1, 'the gaze ends straight away');
+  assert.ok(cuts.gaze_out >= manifest.clips.gaze_out.exitFrames[0][0], 'she is on her feet when she answers');
+  assert.ok(t.player.hurries.some((x) => x.name === 'gaze_out' && x.rate === globalThis.LuluConfig.hurryRates.default));
+});
+
+const EXITS = (name) => manifest.clips[name].exitFrames;
+
+test('a click mid-sit: she hurries back to her feet and answers there', async () => {
+  const t = setup({ config: { weights: { sit: 1 } } });
+  await t.player.atFrame('sit', 50); // well into sitting
+  t.behaviour.click();
+  await until(() => t.player.history.includes('happy'));
+  t.stop();
+  assert.deepEqual(t.errors, []);
+  const h = t.player.history;
+  assert.equal(h[h.indexOf('happy') - 1], 'sit');
+  const cut = t.player.cuts.find((c) => c.name === 'sit');
+  const lastExit = EXITS('sit')[EXITS('sit').length - 1];
+  assert.ok(cut.at >= lastExit[0] && cut.at < manifest.clips.sit.frames - 1, `cut at ${cut.at}`);
+  assert.deepEqual(t.player.hurries.find((x) => x.name === 'sit'), { name: 'sit', at: 50, rate: globalThis.LuluConfig.hurryRates.default });
+  assert.equal(t.behaviour.pose, 'stand');
+});
+
+test('a click just as she starts an action: she answers straight away', async () => {
+  const t = setup({ config: { weights: { sniff: 1 } } });
+  await t.player.atFrame('sniff', 3);
+  t.behaviour.click();
+  await until(() => t.player.history.includes('happy'));
+  t.stop();
+  assert.deepEqual(t.errors, []);
+  assert.deepEqual(t.player.cuts.find((c) => c.name === 'sniff'), { name: 'sniff', at: 3 });
+});
+
+test('the mouse coming near her does not cut what she is doing short', async () => {
+  const t = setup({ config: { weights: { sit: 1, sniff: 1 } } });
+  await t.player.atFrame('sit', 50);
+  t.behaviour.notice();
+  await until(() => t.player.history.includes('look'));
+  t.stop();
+  assert.deepEqual(t.errors, []);
+  assert.equal(t.player.cuts, undefined);
+});
+
+test('woken by a click: no waiting for the breath to finish, a brisker wake-up, then a wag', async () => {
+  const t = setup({ config: { weights: { sit: 1 }, napSeconds: [60, 60] } });
+  await until(() => t.player.history.length >= 1);
+  t.behaviour.command('nap');
+  await t.player.atFrame('sleep_loop', 30);
+  t.behaviour.click();
+  await until(() => t.player.history.includes('happy'), 8000);
+  t.stop();
+  assert.deepEqual(t.errors, []);
+  const h = t.player.history;
+  assert.deepEqual(h.slice(h.indexOf('wake_up') - 1, h.indexOf('wake_up') + 2), ['sleep_loop', 'wake_up', 'happy']);
+  assert.deepEqual(t.player.cuts.find((c) => c.name === 'sleep_loop'), { name: 'sleep_loop', at: 30 });
+  assert.ok(t.player.hurries.some((x) => x.name === 'wake_up' && x.rate === globalThis.LuluConfig.hurryRates.wake_up));
+});
+
+test('a click while walking: a brisker stop, then she answers once her feet are still', async () => {
+  const t = setup({ config: { weights: { walk: 1 } }, layout: makeLayout(1, 4000) });
+  await t.player.next('walk_loop');
+  t.behaviour.click();
+  await until(() => t.player.history.includes('happy'), 8000);
+  t.stop();
+  assert.deepEqual(t.errors, []);
+  const h = t.player.history;
+  assert.equal(h[h.indexOf('happy') - 1], 'walk_stop');
+  assert.ok(t.player.hurries.some((x) => x.name === 'walk_stop' && x.rate === globalThis.LuluConfig.hurryRates.walk_stop));
+  const cut = t.player.cuts.find((c) => c.name === 'walk_stop');
+  assert.ok(cut.at >= EXITS('walk_stop')[0][0], `cut at ${cut.at}`);
+  // Her feet had stopped: nothing of the stop's root motion was skipped.
+  const dx = globalThis.LuluRootMotion.stop;
+  assert.equal(dx.slice(cut.at + 1).reduce((s, v) => s + v, 0), 0);
 });
 
 test('grabbed while she gazes, she is picked up and put down standing', async () => {
