@@ -56,6 +56,8 @@
       this.answering = false; // reacting to a click or petting
       this.eating = false; // nose down at a treat that is not finished yet
       this.trip = null; // 'toy' | 'drink' | 'nap' | 'come' while she goes there and does it
+      this.habits = { fondness: 0, tricks: {} }; // see setHabits()
+      this.awayMs = 0; // you just came back after this long: welcome you
       this.comeX = 0; // where "Come here" is taking her
       this.lastAction = null;
       this.lastPet = -Infinity;
@@ -152,6 +154,18 @@
       this.player.setShadows(prefs.shadow);
       this.syncProps();
       this.syncSnow();
+    }
+
+    // What she has learnt about you: fondness 0-1 (recent cuddles, treats and
+    // games) and tricks { name: share of your requests }.
+    setHabits(habits) {
+      this.habits = habits;
+    }
+
+    // You are back after awayMs away.
+    welcome(awayMs) {
+      this.awayMs = awayMs;
+      this.notify();
     }
 
     // Bowl, bed and ball, after a layout or preference change. moved: she is
@@ -387,6 +401,7 @@
     releaseToy(vx, vy) {
       this.toyMoves += 1;
       this.toyThrown = Math.hypot(vx, vy) > 150 * this.layout.scale;
+      if (this.toyThrown) this.api.remember('play');
       this.player.launchToy(vx, vy);
     }
 
@@ -394,6 +409,7 @@
     pokeToy() {
       this.player.squeakToy();
       this.sound.squeak();
+      this.api.remember('play');
       if (this.pose !== 'sleep') this.request('toy');
     }
 
@@ -405,6 +421,7 @@
       const dir = t.x < this.layout.width / 2 ? 1 : -1;
       this.toyMoves += 1;
       this.toyThrown = true;
+      this.api.remember('play');
       this.player.launchToy(dir * L.randRange(this.rng, 450, 800) * sc, L.randRange(this.rng, 250, 450) * sc);
     }
 
@@ -612,6 +629,7 @@
       }
       if (name === 'trick') {
         if (!TRICKS.includes(args.trick) && args.trick !== 'zoomies') throw new Error(`Unknown trick: ${args.trick}`);
+        this.api.remember('trick', args.trick);
         this.request(args.trick, { asked: true });
         return;
       }
@@ -720,6 +738,7 @@
             if (t.eaten < 1) return;
             this.clearTreat();
             this.eating = false;
+            this.api.remember('treat');
             if (this.urgent()) this.hurry(); // all gone: now she can answer
           },
         });
@@ -790,6 +809,15 @@
       if (this.canGaze()) base.gaze = this.config.gazeWeight;
       if (this.canRun()) base.zoomies = this.config.zoomiesWeight;
       if (this.prefs.toy) base.toy = this.config.toyWeight;
+      const { fondness, tricks } = this.habits;
+      const fond = 1 + (this.config.fondLookFactor - 1) * fondness;
+      base.look *= fond;
+      if (base.gaze) base.gaze *= fond;
+      for (const [trick, share] of Object.entries(tricks)) {
+        if (trick === 'zoomies' ? this.canRun() : this.hasClip(trick)) {
+          base[trick] = (base[trick] || 0) + this.config.favouriteTrickWeight * share;
+        }
+      }
       return L.applyMood(base, mood);
     }
 
@@ -874,6 +902,7 @@
       }
       if (now - this.lastPet < this.config.petCooldownMs) return;
       this.lastPet = now;
+      this.api.remember('pet');
       if (this.reacting()) return;
       this.request(this.maybeTrick('roll_over', this.config.rollOverShare, 'happy'), { reaction: true });
     }
@@ -989,6 +1018,10 @@
       if (this.fetchToy) {
         this.fetchToy = false;
         await this.onTrip('toy', () => this.playWithToy({ eager: true }));
+        return;
+      }
+      if (this.awayMs && !this.userIdle) {
+        await this.greet();
         return;
       }
       if (this.treat) {
@@ -1112,6 +1145,19 @@
       }
     }
 
+    // Welcome back: a wag (and a twirl if you were gone for hours), then she
+    // sits and gazes at you.
+    async greet() {
+      const long = this.awayMs >= this.config.bigWelcomeMs;
+      this.awayMs = 0;
+      await this.playClip('happy');
+      if (long && !this.pending && this.hasClip('spin')) await this.playClip('spin');
+      if (this.pending || this.userIdle) return;
+      this.lastAction = this.canGaze() ? 'gaze' : 'look';
+      if (this.canGaze()) await this.gaze();
+      else await this.playClip('look');
+    }
+
     canGaze() {
       return GAZE_CLIPS.every((c) => this.hasClip(c));
     }
@@ -1176,9 +1222,9 @@
         this.idleSleep = true; // a nap turns into sleeping until the user is back
       } else if (this.idleSleep) {
         await this.wakeUp(); // you're back: wake up and look at you
-        if (!this.pending) this.pending = { type: 'look' };
+        if (!this.pending && !this.awayMs) this.pending = { type: 'look' };
         return;
-      } else if (Date.now() >= this.napEnds) {
+      } else if (this.awayMs || Date.now() >= this.napEnds) {
         await this.wakeUp();
         return;
       }

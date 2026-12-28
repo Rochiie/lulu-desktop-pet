@@ -12,6 +12,7 @@ const {
 
 const log = require('./log');
 const { Settings, prefsFor, DEFAULTS, USER_KEYS, PLACE_KEYS } = require('./settings');
+const { Memory } = require('./memory');
 const { validateManifest } = require('./manifest');
 const displaysLib = require('./displays');
 const { createPetWindow } = require('./window');
@@ -26,6 +27,8 @@ const ICON_PATH = path.join(ASSETS_DIR, 'lulu_icon.ico');
 
 const IDLE_THRESHOLD_SEC = 5 * 60;
 const IDLE_POLL_MS = 2000;
+const HERE_WITHIN_SEC = 60; // you count as here if you touched the PC this recently
+const WELCOME_AFTER_MS = 60 * 60 * 1000; // away this long, she welcomes you back
 const FULLSCREEN_POLL_MS = 2000;
 const HIDE_FOR_MS = 60 * 60 * 1000;
 const RELOCATE_SHOW_DELAY_MS = 150;
@@ -39,6 +42,8 @@ const FOLLOW_POLL_MS = 250;
 const state = {
   manifest: null,
   settings: null,
+  memory: null,
+  awayMs: 0, // how long you were away, until she has welcomed you back
   win: null,
   tray: null,
   detector: null,
@@ -382,6 +387,28 @@ function pollIdle() {
   send('lulu:idle', idle);
 }
 
+// Notice you coming back after a long time away (from the PC, or with it
+// asleep, locked or off), and tell her once she is on screen.
+function pollReturn() {
+  if (state.locked || state.suspended) return;
+  if (powerMonitor.getSystemIdleTime() < HERE_WITHIN_SEC) {
+    const away = state.memory.seen();
+    if (away >= WELCOME_AFTER_MS) state.awayMs = away;
+  }
+  if (state.hiddenByUser) state.awayMs = 0;
+  if (!state.awayMs || !state.running) return;
+  log.info('Welcome back');
+  send('lulu:welcome', state.awayMs);
+  state.awayMs = 0;
+}
+
+function sendHabits() {
+  send('lulu:habits', state.memory.habits());
+  if (state.settingsWin && !state.settingsWin.isDestroyed()) {
+    state.settingsWin.webContents.send('settings:changed', settingsView());
+  }
+}
+
 function watchPower() {
   const set = (key, value) => () => {
     state[key] = value;
@@ -403,6 +430,7 @@ function startPolling() {
     }
   };
   state.intervals.push(setInterval(guarded('Idle check', pollIdle), IDLE_POLL_MS));
+  state.intervals.push(setInterval(guarded('Return check', pollReturn), IDLE_POLL_MS));
   state.intervals.push(setInterval(guarded('Fullscreen check', scanFullscreen), FULLSCREEN_POLL_MS));
 }
 
@@ -481,6 +509,8 @@ function openSettings() {
 }
 
 function settingsView() {
+  const memory = state.memory.summary();
+  const favourite = availableTricks(state.manifest.clips).find((t) => t.name === memory.favourite);
   return {
     values: state.settings.get(),
     defaults: DEFAULTS,
@@ -490,6 +520,7 @@ function settingsView() {
       multipleScreens: screen.getAllDisplays().length > 1,
       version: app.getVersion(),
     },
+    memory: { ...memory, favourite: favourite ? favourite.label : null },
   };
 }
 
@@ -635,6 +666,7 @@ function registerIpc() {
       manifest: state.manifest,
       settings: { xFraction: s.xFraction },
       prefs: prefsFor(s),
+      habits: state.memory.habits(),
       layout,
       tune: TUNE,
     };
@@ -659,6 +691,13 @@ function registerIpc() {
       if (key !== 'startWithWindows') patch[key] = DEFAULTS[key];
     }
     applySettingsPatch(patch);
+    return settingsView();
+  });
+
+  ipcMain.handle('settings:forget', (event) => {
+    assertSettingsSender(event);
+    state.memory.forget();
+    sendHabits();
     return settingsView();
   });
 
@@ -704,6 +743,11 @@ function registerIpc() {
     if (!PLACE_KEYS.includes(key)) throw new TypeError(`Not a place: ${key}`);
     if (!Number.isFinite(x) || x < 0 || x > 1) throw new TypeError(`${key} must be between 0 and 1`);
     state.settings.update({ [key]: x });
+  });
+
+  on('lulu:remember', (kind, name) => {
+    state.memory.record(kind, name);
+    sendHabits();
   });
 
   on('lulu:save-position', (xFraction) => {
@@ -752,6 +796,12 @@ async function start() {
   );
   state.settings = new Settings(path.join(app.getPath('userData'), 'settings.json'), log);
   state.settings.load();
+  state.memory = new Memory({
+    file: path.join(app.getPath('userData'), 'memory.json'),
+    log,
+    trickNames: availableTricks(state.manifest.clips).map((t) => t.name),
+  });
+  state.memory.load();
   state.settings.onChange = () => {
     if (state.settingsWin && !state.settingsWin.isDestroyed()) {
       state.settingsWin.webContents.send('settings:changed', settingsView());
@@ -815,6 +865,7 @@ if (!app.requestSingleInstanceLock()) {
     globalShortcut.unregisterAll();
     if (state.updater) state.updater.stop();
     if (state.settings) state.settings.flush();
+    if (state.memory) state.memory.flush();
   });
   app.whenReady().then(start).catch(fatal);
 }

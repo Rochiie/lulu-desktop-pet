@@ -6,7 +6,7 @@
 // then renamed over the real file, so a crash mid-write cannot corrupt it.
 
 const fs = require('node:fs');
-const path = require('node:path');
+const { writeJson } = require('./json-file');
 
 const SIZE_OPTIONS = Object.freeze([
   Object.freeze({ label: 'Small', value: 0.6 }),
@@ -159,11 +159,8 @@ class Settings {
   flush() {
     clearTimeout(this.timer);
     this.timer = null;
-    const tmp = `${this.file}.tmp`;
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(tmp, `${JSON.stringify(this.values, null, 2)}\n`);
-      fs.renameSync(tmp, this.file);
+      writeJson(this.file, this.values);
     } catch (err) {
       this.log.error('Could not save settings', err);
     }

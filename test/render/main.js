@@ -28,6 +28,7 @@ ipcMain.handle('lulu:init', () => ({
     dogBed: false, bedX: 0.12, toy: false, toyX: 0.6, snow: 'off',
     energy: 0, volume: 0, // never makes a sound
   },
+  habits: { fondness: 0, tricks: {} },
   layout: {
     seq: 1, reason: 'init', width: WIDTH, height: manifest.height, scale: 1, displayId: 1,
     edges: { left: false, right: false },

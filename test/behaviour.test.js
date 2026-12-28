@@ -277,6 +277,7 @@ function setup({ config = {}, layout = makeLayout(1, 1500), xFraction = 0.5, cro
   const api = {
     reportError: (msg) => errors.push(msg),
     savePosition: (f) => positions.push({ f, cx: behaviour.cx, dir: behaviour.dir, width: behaviour.layout.width }),
+    remember: (kind, name) => (api.remembered = api.remembered || []).push(name ? `${kind} ${name}` : kind),
     savePlace: (key, x) => (api.places = api.places || []).push({ key, x }),
     cross: cross || (async () => null),
   };
@@ -1477,4 +1478,58 @@ test('changing the volume lets you hear it; other settings are silent', async ()
   t.behaviour.setPrefs({ ...PREFS, energy: 1, volume: 0.8 });
   assert.deepEqual([t.sound.squeaks, t.sound.volume], [1, 0.8]);
   t.stop();
+});
+
+test('she remembers cuddles, eaten treats, ball games and the tricks you ask for', async () => {
+  const t = setup({ config: still, layout: makeLayout(1, 2500), prefs: { toy: true, toyX: 0.7 } });
+  await until(() => t.behaviour.onNotify);
+  t.behaviour.pet();
+  t.behaviour.pet(); // still the same cuddle
+  t.behaviour.command('trick', { trick: 'paw' });
+  await until(() => t.player.history.includes('paw') && !t.player.playing);
+  t.behaviour.command('treat', { x: 1900 });
+  await until(() => t.player.history.includes('sniff'));
+  await until(() => t.player.prop === null);
+  t.behaviour.releaseToy(500, 100);
+  t.behaviour.releaseToy(10, 0); // put down, not thrown
+  t.stop();
+  assert.deepEqual(t.api.remembered, ['pet', 'trick paw', 'treat', 'play']);
+});
+
+test('favourite tricks come up more often, and the fonder she is the more she looks at you', () => {
+  const t = setup({ config: { trickWeights: { paw: 3 } } });
+  t.stop();
+  const weights = () => t.behaviour.weightsFor(t.behaviour.mood());
+  const before = weights();
+  t.behaviour.setHabits({ fondness: 1, tricks: { paw: 0.8, spin: 0.2, retired_trick: 0.5 } });
+  const after = weights();
+  assert.ok(after.paw > before.paw * 3);
+  assert.ok(before.spin === undefined && after.spin > 0);
+  assert.equal(after.retired_trick, undefined);
+  assert.equal(after.look, before.look * globalThis.LuluConfig.fondLookFactor);
+  assert.equal(after.walk, before.walk);
+});
+
+test('welcome back: awake or asleep, she wags and then gazes at you; after hours away with a twirl', async () => {
+  const hour = 60 * 60 * 1000;
+  for (const [away, idle, expected] of [
+    [hour, false, /^happy gaze_in/],
+    [5 * hour, false, /^happy spin gaze_in/],
+    [5 * hour, true, /wake_up happy spin gaze_in/],
+  ]) {
+    const t = setup({ config: { ...still, gazeSeconds: [0.01, 0.02] } });
+    await until(() => t.behaviour.onNotify);
+    if (idle) {
+      t.behaviour.setUserIdle(true);
+      await t.player.atFrame('sleep_loop', 3);
+      t.behaviour.setUserIdle(false);
+    }
+    t.behaviour.welcome(away);
+    await until(() => t.player.history.includes('gaze_out') && !t.player.playing);
+    await new Promise((r) => setTimeout(r, 20));
+    t.stop();
+    assert.match(t.player.history.join(' '), expected);
+    assert.equal(t.player.history.filter((c) => c === 'happy').length, 1, 'once');
+    assert.deepEqual(t.errors, []);
+  }
 });

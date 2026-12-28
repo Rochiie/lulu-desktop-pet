@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('lulu', {
   savePosition: (xFraction) => ipcRenderer.send('lulu:save-position', Number(xFraction)),
   saveWalkPace: (pace) => ipcRenderer.send('lulu:save-walk-pace', Number(pace)),
   savePlace: (key, x) => ipcRenderer.send('lulu:save-place', String(key), Number(x)),
+  remember: (kind, name) => ipcRenderer.send('lulu:remember', String(kind), name === undefined ? undefined : String(name)),
   reportError: (message) => ipcRenderer.send('lulu:error', String(message)),
   reportFatal: (message) => ipcRenderer.send('lulu:fatal', String(message)),
   onLayout: (callback) => subscribe('lulu:layout', callback),
@@ -29,5 +30,7 @@ contextBridge.exposeInMainWorld('lulu', {
   onRunState: (callback) => subscribe('lulu:run-state', callback),
   onTune: (callback) => subscribe('lulu:tune', callback),
   onPrefs: (callback) => subscribe('lulu:prefs', callback),
+  onHabits: (callback) => subscribe('lulu:habits', callback),
+  onWelcome: (callback) => subscribe('lulu:welcome', callback),
   onFollow: (callback) => subscribe('lulu:follow', callback),
 });

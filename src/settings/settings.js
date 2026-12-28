@@ -31,8 +31,24 @@
     return view.values[key];
   }
 
+  function describeMemory({ favourite, trick, treat, pet, play }) {
+    if (trick + treat + pet + play === 0) return 'Nothing yet. Pet her, play with her or ask for a trick.';
+    const some = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const counts = [some(treat, 'treat', 'treats'), some(pet, 'cuddle', 'cuddles'), some(play, 'ball game', 'ball games')].join(', ');
+    return `${favourite ? `Your favourite trick: ${favourite}. ` : ''}So far: ${counts} and ${some(trick, 'trick', 'tricks')}.`;
+  }
+
+  // Forgetting cannot be undone, so the button asks once more.
+  let forgetTimer = null;
+  function askToForget(asking) {
+    clearTimeout(forgetTimer);
+    $('forget').textContent = asking ? 'Really forget? Click again' : 'Forget all this';
+    forgetTimer = asking ? setTimeout(() => askToForget(false), 4000) : null;
+  }
+
   function render() {
     const { values, meta } = view;
+    $('memory').textContent = describeMemory(view.memory);
     $('version').textContent = `Version ${meta.version}`;
     for (const radio of document.querySelectorAll('input[name="size"]')) {
       radio.checked = Number(radio.value) === values.size;
@@ -102,6 +118,21 @@
         setStatus('Back to defaults');
       } catch (err) {
         setStatus('Could not reset');
+        console.error(err);
+      }
+    });
+    $('forget').addEventListener('click', async () => {
+      if (!forgetTimer) {
+        askToForget(true);
+        return;
+      }
+      askToForget(false);
+      try {
+        view = await api.forget();
+        render();
+        setStatus('Forgotten');
+      } catch (err) {
+        setStatus('Could not forget');
         console.error(err);
       }
     });

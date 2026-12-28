@@ -73,6 +73,13 @@
       Object.freeze({ name: 'night', from: 22, to: 6, weights: { walk: 0.4, look: 0.6, sniff: 0.5, nap: 6, yawn: 3, zoomies: 0.15, dig: 0.4 }, hold: 1.5, nap: 3 }),
     ]),
 
+    // What she remembers about you (habits, from main): a trick you always ask
+    // for gains this much weight, and at full fondness she looks at you this
+    // many times as often. Away for hours, you get a longer welcome.
+    favouriteTrickWeight: 12,
+    fondLookFactor: 1.5,
+    bigWelcomeMs: 4 * 60 * 60 * 1000,
+
     // The Energy setting: at full "playful" these actions happen this many
     // times as often (and as rarely at full "calm"); restful ones the other way
     // round. Likewise how long she stands still between actions.

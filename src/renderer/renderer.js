@@ -210,7 +210,7 @@
       else if (!queuedLayout || next.seq > queuedLayout.seq) queuedLayout = next;
     });
 
-    const { manifest, settings, prefs, layout, tune } = await api.init();
+    const { manifest, settings, prefs, habits, layout, tune } = await api.init();
     const canvas = document.getElementById('stage');
 
     let behaviour = null;
@@ -266,6 +266,7 @@
 
     prepareLayout(layout);
     behaviour.applyLayout(layout, { xFraction: settings.xFraction });
+    behaviour.setHabits(habits);
     behaviour.setPrefs(prefs); // draws her bowl, bed, ball and shadow, and the snow
     // Snow follows the calendar (setting 'auto'): check now and then.
     setInterval(() => behaviour.syncSnow(), config.snowCheckMs);
@@ -283,6 +284,8 @@
     api.onIdle((idle) => behaviour.setUserIdle(idle));
     api.onRunState((running) => behaviour.setRunning(running));
     api.onPrefs((next) => behaviour.setPrefs(next));
+    api.onHabits((next) => behaviour.setHabits(next));
+    api.onWelcome((awayMs) => behaviour.welcome(awayMs));
     api.onFollow((msg) => behaviour.setFollow(msg));
     if (tune) {
       setupTune({ behaviour, el: document.getElementById('tune') });
