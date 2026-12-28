@@ -1229,7 +1229,7 @@ test('clicked while eating: she eats up a little quicker, then wags once', async
 test('clicked on the way to a treat: she answers, then goes on to eat it', async () => {
   const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] }, layout: makeLayout(1, 3000), xFraction: 0.1 });
   await until(() => t.behaviour.onNotify);
-  t.behaviour.command('treat', { x: 2600 });
+  t.behaviour.command('treat', { x: 1500 }); // near enough to walk
   await t.player.atFrame('walk_loop', 5);
   t.behaviour.click();
   await t.player.atFrame('sniff', 5);
@@ -1255,4 +1255,114 @@ test('picked up part-way through a treat: she goes back and it has not grown', a
   await until(() => t.player.prop === null);
   t.stop();
   assert.deepEqual(t.errors, []);
+});
+
+for (const [label, act, prefs, end] of [
+  ['ball', (b) => b.pokeToy(), { toy: true, toyX: 0.7 }, 'play'],
+  ['bowl', (b) => b.request('drink'), { waterBowl: true, bowlX: 0.8 }, 'sniff'],
+  ['bed', (b) => b.request('nap'), { dogBed: true, bedX: 0.8 }, 'lie_down'],
+]) {
+  test(`double-clicking her ${label} is one trip, not a stop and a new start`, async () => {
+    const trips = [];
+    for (const again of [false, true]) {
+      const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] }, layout: makeLayout(1, 2200), xFraction: 0.1, prefs });
+      await until(() => t.behaviour.onNotify);
+      act(t.behaviour);
+      await t.player.atFrame('walk_start', 4);
+      if (again) act(t.behaviour);
+      await t.player.atFrame(end, 30);
+      if (again) act(t.behaviour);
+      await until(() => t.player.playing !== end);
+      await new Promise((r) => setTimeout(r, 30)); // time to set off again, if she were going to
+      t.stop();
+      trips.push(t.player.history.filter((c) => c !== 'sleep_loop').join(' '));
+      assert.deepEqual(t.errors, []);
+    }
+    assert.equal(trips[1], trips[0]);
+  });
+}
+
+test('on her way to the ball, asking for something else still comes first', async () => {
+  const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] }, layout: makeLayout(1, 2200), xFraction: 0.1, prefs: { toy: true, toyX: 0.7 } });
+  await until(() => t.behaviour.onNotify);
+  t.behaviour.pokeToy();
+  await t.player.atFrame('walk_start', 4);
+  t.behaviour.command('sit');
+  t.behaviour.pokeToy(); // changed your mind again: the ball after all
+  await until(() => t.player.history.includes('play'));
+  t.stop();
+  assert.deepEqual(t.errors, []);
+});
+
+test('called over, given a treat or her ball clicked: a brisker walk; on her own she strolls', async () => {
+  const brisk = globalThis.LuluConfig.briskWalkRate;
+  const walkRate = (t) => t.player.rates[t.player.history.indexOf('walk_start')];
+  for (const [act, rate] of [
+    [(b) => b.command('come', { x: 1300 }), brisk],
+    [(b) => b.command('treat', { x: 1300 }), brisk],
+    [(b) => b.pokeToy(), brisk],
+    [(b) => b.command('walk'), 1],
+    [(b) => { b.pending = { type: 'toy' }; b.notify(); }, 1],
+  ]) {
+    const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] }, layout: makeLayout(1, 2000), xFraction: 0.15, prefs: { toy: true, toyX: 0.7 } });
+    await until(() => t.behaviour.onNotify);
+    act(t.behaviour);
+    await until(() => t.player.history.includes('walk_loop'));
+    t.stop();
+    assert.equal(walkRate(t), rate);
+  }
+});
+
+test('from far away she runs, and still stops exactly at the bone, the ball or the mouse', async () => {
+  const C = globalThis.LuluConfig;
+  for (const [act, spot] of [
+    [(b) => b.command('come', { x: 3300 }), (t) => [t.behaviour.cx, 3300]],
+    [(b) => b.command('treat', { x: 3300 }), (t) => [t.behaviour.cx + C.treatNoseReach, t.behaviour.treat.x]],
+    [(b) => b.pokeToy(), (t) => [t.behaviour.cx + C.toyNoseReach, t.player.toy.x]],
+  ]) {
+    const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] }, layout: makeLayout(1, 3600), xFraction: 0.1, prefs: { toy: true, toyX: 0.92 } });
+    await until(() => t.behaviour.onNotify);
+    const arrived = Promise.race(['look', 'sniff', 'play'].map((clip) => t.player.next(clip)));
+    act(t.behaviour);
+    await arrived;
+    const [at, wanted] = spot(t);
+    t.stop();
+    assert.ok(Math.abs(at - wanted) < 1, `at ${at}, wanted ${wanted}`);
+    assert.match(t.player.history.join(' '), /^run_start (run_loop )?run_stop (look|sniff|play)$/);
+    assert.deepEqual(t.errors, []);
+  }
+});
+
+test('a thrown ball far away: she runs after it', async () => {
+  const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] }, layout: makeLayout(1, 3600), xFraction: 0.1, prefs: { toy: true, toyX: 0.85 } });
+  await until(() => t.behaviour.onNotify);
+  t.behaviour.releaseToy(700, 200);
+  await until(() => t.player.history.includes('play'));
+  t.stop();
+  assert.match(t.player.history.join(' '), /^run_start .*run_stop play$/);
+  assert.deepEqual(t.errors, []);
+});
+
+test('clicked while running to you: she stops and answers', async () => {
+  const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] }, layout: makeLayout(1, 5000), xFraction: 0.05 });
+  await until(() => t.behaviour.onNotify);
+  t.behaviour.command('come', { x: 4600 });
+  await t.player.atFrame('run_loop', 3);
+  t.behaviour.click();
+  await until(() => t.player.history.includes('happy'));
+  assert.ok(inRange({ cx: t.behaviour.cx, width: 5000 }));
+  t.stop();
+  assert.ok(t.behaviour.cx < 4000, `stopped at ${t.behaviour.cx}`);
+  assert.deepEqual(t.errors, []);
+});
+
+test('called to another screen she comes briskly; walking in by herself she strolls', async () => {
+  for (const [purpose, rate] of [['come', globalThis.LuluConfig.briskWalkRate], [undefined, 1]]) {
+    const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] } });
+    await until(() => t.behaviour.onNotify);
+    t.behaviour.applyLayout({ ...makeLayout(2, 1500), reason: 'move', place: 'enter-left', comeX: 700, purpose });
+    await until(() => t.player.history.includes('walk_start'));
+    t.stop();
+    assert.equal(t.player.rates[t.player.history.indexOf('walk_start')], rate);
+  }
 });

@@ -54,6 +54,7 @@
       this.pending = null; // { type } waiting for the next safe point
       this.answering = false; // reacting to a click or petting
       this.eating = false; // nose down at a treat that is not finished yet
+      this.trip = null; // 'toy' | 'drink' | 'nap' while she goes there and does it
       this.lastAction = null;
       this.lastPet = -Infinity;
       this.lastNotice = -Infinity;
@@ -217,8 +218,9 @@
     // Walk to window x, ending `reach` short of it and facing it. Returns
     // true once she is there, false if there is no route, something else came
     // up on the way, or it was moved (moves() changed) or put away (still()
-    // false) meanwhile; a moved target is planned again once.
-    async walkUpTo(getX, reach, moves, still) {
+    // false) meanwhile; a moved target is planned again once. eager: you asked,
+    // so she hurries (see dashTo()).
+    async walkUpTo(getX, reach, moves, still, eager = false) {
       const tol = 3 * this.layout.scale;
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const before = moves();
@@ -228,11 +230,15 @@
           await this.turnTo(-this.dir);
           return true;
         }
-        const route = this.routeTo(x, reach);
+        const stop = x - Math.sign(x - this.cx) * reach;
+        const dash = eager ? this.dashTo(stop) : null;
+        const route = dash ? [{ stop, f: dash.strideScale }] : this.routeTo(x, reach);
         if (!route) return false;
         let replan = false;
         for (const leg of route) {
-          if (Math.abs(leg.stop - this.cx) > 1) await this.doWalk({ target: leg.stop, strideScale: leg.f });
+          if (Math.abs(leg.stop - this.cx) > 1) {
+            await this.doWalk({ target: leg.stop, strideScale: leg.f, gait: dash ? 'run' : 'walk', brisk: eager });
+          }
           if (this.pending || !still() || Math.abs(leg.stop - this.cx) > 1) return false;
           if (moves() !== before) {
             replan = true;
@@ -242,6 +248,42 @@
         if (!replan) return Math.abs(this.cx - (getX() - this.dir * reach)) <= tol;
       }
       return false;
+    }
+
+    // How to run to a stop exactly at window x: { gait, strideScale } for
+    // doWalk(), or null if a brisk walk is about as quick (a run needs a long
+    // way to speed up and slow down).
+    dashTo(x) {
+      if (!this.canRun()) return null;
+      const D = this.distances('run');
+      const [fMin, fMax] = this.config.strideRange;
+      const plan = L.bowlPlan({
+        from: this.cx, bowl: x, reach: 0, start: D.start, loop: D.loop, stop: D.stop, range: this.range(), fMin, fMax,
+      });
+      if (!plan) return null;
+      const W = this.distances('walk');
+      const frames = (gait, phase) => this.manifest.clips[GAITS[gait][phase]].frames;
+      const run = frames('run', 'start') + plan.n * frames('run', 'loop') + frames('run', 'stop');
+      const cycles = Math.max(0, (Math.abs(x - this.cx) - W.start - W.stop) / W.loop);
+      const walk = (frames('walk', 'start') + cycles * frames('walk', 'loop') + frames('walk', 'stop'))
+        / (this.pace * this.config.briskWalkRate);
+      return run < walk * this.config.runIfFaster ? { gait: 'run', strideScale: plan.f } : null;
+    }
+
+    // Going somewhere and doing something there. Asking for the same again
+    // meanwhile (a double-click on her ball) changes nothing: see underWay().
+    async onTrip(type, go) {
+      this.trip = type;
+      try {
+        await go();
+      } finally {
+        this.trip = null;
+      }
+    }
+
+    // Already on it, and not nearly finished (back on her feet afterwards).
+    underWay(type) {
+      return this.trip === type && !this.pending && (this.walk !== null || !this.player.settling());
     }
 
     // ------------------------------------------------------------ dog bed
@@ -344,13 +386,14 @@
 
     // Walk up to the ball and play with it (play-bow and nudges, which send
     // it rolling a little). If she cannot reach it, she just looks at it.
-    async playWithToy() {
+    async playWithToy({ eager = false } = {}) {
       const t = this.player.toy;
       if (!t || !t.resting) return;
       const reach = this.config.toyNoseReach * this.layout.scale;
       const there = await this.walkUpTo(
         () => this.player.toy.x, reach, () => this.toyMoves,
         () => Boolean(this.prefs.toy && this.player.toy && this.player.toy.resting),
+        eager,
       );
       if (!there) {
         if (this.pending || !this.player.toy) return;
@@ -470,7 +513,7 @@
         this.dir = place === 'enter-left' ? 1 : -1; // out of sight, so no turn is needed
         this.cx = L.entryPosition({ dir: this.dir, width: this.layout.width, extents: this.extents() });
         if (purpose === 'treat') this.dropTreat(comeX);
-        else this.pending = { type: 'come', x: comeX };
+        else this.pending = { type: 'come', x: comeX, urgent: purpose === 'come' }; // called, not just moved
       } else if (place === 'random') {
         this.cx = L.randRange(this.rng, r.min, r.max);
       } else {
@@ -485,6 +528,7 @@
     // Something for her to do next. Unless quiet (noticing the mouse), it
     // comes from you, so she hurries to answer (see hurry()).
     request(type, { quiet = false, ...extra } = {}) {
+      if (this.underWay(type)) return;
       this.pending = { ...extra, type, urgent: !quiet };
       this.notify();
       if (!quiet) this.hurry();
@@ -618,7 +662,7 @@
           this.player.moveProp(t.x);
         }
         if (Math.abs(plan.stop - this.cx) > 1) {
-          await this.doWalk({ target: plan.stop });
+          await this.doWalk({ target: plan.stop, brisk: true, ...this.dashTo(plan.stop) });
           if (this.pending && Math.abs(plan.stop - this.cx) > 1) return;
         }
       }
@@ -904,7 +948,7 @@
       }
       if (this.fetchToy) {
         this.fetchToy = false;
-        await this.playWithToy();
+        await this.onTrip('toy', () => this.playWithToy({ eager: true }));
         return;
       }
       if (this.treat) {
@@ -920,7 +964,7 @@
         return;
       }
       if (this.prefs.waterBowl && this.thirst >= this.config.thirstClipPx) {
-        await this.drink();
+        await this.onTrip('drink', () => this.drink());
         return;
       }
       const mood = this.tune ? null : this.mood();
@@ -976,16 +1020,16 @@
           if (await this.doWalk()) this.lastAction = 'walk';
           return;
         case 'come':
-          await this.comeTo(req.x);
+          await this.comeTo(req.x, { eager: Boolean(req.urgent) });
           return;
         case 'treat':
           await this.eatTreat();
           return;
         case 'drink':
-          if (this.prefs.waterBowl) await this.drink();
+          if (this.prefs.waterBowl) await this.onTrip('drink', () => this.drink());
           return;
         case 'toy':
-          if (this.prefs.toy) await this.playWithToy();
+          if (this.prefs.toy) await this.onTrip('toy', () => this.playWithToy({ eager: Boolean(req.urgent) }));
           return;
         case 'zoomies':
           if (await this.zoomies(Boolean(req.asked))) {
@@ -1009,7 +1053,7 @@
           return;
         case 'nap':
           this.lastAction = 'nap';
-          await this.goToSleep(false);
+          await this.onTrip('nap', () => this.goToSleep(false));
           return;
         case 'wake':
           return; // already awake
@@ -1131,21 +1175,21 @@
 
     // "Come here": walk to x (window pixels), then look up at you. If she is
     // already close she just turns that way.
-    async comeTo(x) {
-      await this.walkToSpot(x);
+    async comeTo(x, { eager = false } = {}) {
+      await this.walkToSpot(x, { eager });
       this.lastAction = 'look';
       await this.playClip('look');
     }
 
     // Walk to window x (or just turn that way if it is too close to walk).
-    async walkToSpot(x) {
+    async walkToSpot(x, { eager = false } = {}) {
       const r = this.range();
       const target = L.clamp(x, r.min, r.max);
       const D = this.distances();
       const onScreen = this.cx >= r.min && this.cx <= r.max;
       const distance = target - this.cx;
       if (!onScreen || Math.abs(distance) >= D.start + D.stop) {
-        await this.doWalk({ target });
+        await this.doWalk({ target, brisk: eager, ...(eager ? this.dashTo(target) : null) });
       } else if (Math.abs(distance) > 1) {
         await this.turnTo(Math.sign(distance));
       }
@@ -1182,11 +1226,14 @@
 
     // toward: 'left' | 'right' walks off that side to the next screen.
     // strideScale stretches or shortens her steps a little for this walk only
-    // (used to land exactly at her bowl).
-    async doWalk({ target = null, follow = false, toward = null, strideScale = 1, gait = 'walk' } = {}) {
+    // (used to land exactly at her bowl). brisk: a faster walk, because you
+    // asked her to come.
+    async doWalk({
+      target = null, follow = false, toward = null, strideScale = 1, gait = 'walk', brisk = false,
+    } = {}) {
       const D = this.distances(gait);
       const clips = GAITS[gait];
-      const rate = gait === 'walk' ? this.pace : 1;
+      const rate = gait === 'walk' ? this.pace * (brisk ? this.config.briskWalkRate : 1) : 1;
       const run = gait === 'run';
       const edges = this.layout.edges;
       const exits = ['left', 'right'].filter((side) => edges[side]);

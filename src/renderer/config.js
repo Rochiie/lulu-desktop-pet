@@ -47,6 +47,12 @@
     // answers from there (clips' exitFrames). Gentler for stopping a walk or
     // a run (her feet must not skid) and for waking up and lying down.
     hurryRates: Object.freeze({ default: 1.8, walk_stop: 1.4, run_stop: 1.4, wake_up: 1.5, lie_down: 1.5 }),
+    // Coming because you asked (called, a treat, her ball): she walks this
+    // much faster than her stroll, or runs if that gets her there in less than
+    // runIfFaster of the time (only from far away: a run needs a long way to
+    // speed up and slow down).
+    briskWalkRate: 1.25,
+    runIfFaster: 0.95,
     headTiltShare: 0.4, // noticing you: head tilt instead of a look
     rollOverShare: 0.35, // petting: roll over for a belly rub instead of a wag
     pawShare: 0.3, // clicking her: offer a paw instead of a wag
