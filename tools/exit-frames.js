@@ -10,7 +10,8 @@
 //   node tools/exit-frames.js
 //
 // Clips whose movement must play out in full (walking and running strides,
-// turning round, being picked up, breathing between actions) get none.
+// being picked up, breathing between actions) get none. Turning round only has
+// the last few frames, where she already stands facing the other way.
 
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -19,7 +20,7 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const MANIFEST = path.join(ROOT, 'assets', 'manifest.json');
 const SKIP = new Set([
-  'walk_start', 'walk_loop', 'run_start', 'run_loop', 'turn',
+  'walk_start', 'walk_loop', 'run_start', 'run_loop',
   'pickup_lift', 'pickup_held', 'pickup_down', 'stand_idle',
 ]);
 const MAX_DIFF = 0.08; // share of her outline that may differ from the pose
@@ -46,6 +47,18 @@ function outlineDiff(a, aOff, b, size) {
     }
   }
   return inside ? differ / inside : 0;
+}
+
+// The picture flipped left to right about her centre (centerX).
+function mirrored(image, width, height, centerX) {
+  const out = Buffer.alloc(image.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const from = Math.round(2 * centerX - x);
+      if (from >= 0 && from < width) image.copy(out, (y * width + x) * 4, (y * width + from) * 4, (y * width + from) * 4 + 4);
+    }
+  }
+  return out;
 }
 
 function exitRanges(diffs) {
@@ -76,13 +89,15 @@ function main() {
   };
   for (const [name, clip] of Object.entries(manifest.clips)) {
     delete clip.exitFrames;
-    if (SKIP.has(name) || clip.flipsFacing) continue;
+    if (SKIP.has(name)) continue;
     const frames = rgba(['-c:v', 'libvpx-vp9', '-i', path.join(ROOT, 'assets', clip.file)], size);
     const count = frames.length / size;
     if (Number.isInteger(clip.frames) && clip.frames !== count) {
       throw new Error(`${name}: manifest says ${clip.frames} frames, the file has ${count}`);
     }
-    const target = pose(clip.endPose);
+    const target = clip.flipsFacing
+      ? mirrored(pose(clip.endPose), manifest.width, manifest.height, manifest.standingCenterX)
+      : pose(clip.endPose);
     const diffs = [];
     for (let i = 0; i < count; i += 1) diffs.push(outlineDiff(frames, i * size, target, size));
     const ranges = exitRanges(diffs);

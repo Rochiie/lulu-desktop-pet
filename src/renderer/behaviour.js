@@ -54,7 +54,8 @@
       this.pending = null; // { type } waiting for the next safe point
       this.answering = false; // reacting to a click or petting
       this.eating = false; // nose down at a treat that is not finished yet
-      this.trip = null; // 'toy' | 'drink' | 'nap' while she goes there and does it
+      this.trip = null; // 'toy' | 'drink' | 'nap' | 'come' while she goes there and does it
+      this.comeX = 0; // where "Come here" is taking her
       this.lastAction = null;
       this.lastPet = -Infinity;
       this.lastNotice = -Infinity;
@@ -227,7 +228,7 @@
         const x = getX();
         if (Math.abs(this.cx - (x - this.dir * reach)) <= tol) return true;
         if (Math.abs(this.cx - (x + this.dir * reach)) <= tol) {
-          await this.turnTo(-this.dir);
+          await this.turnTo(-this.dir, { eager });
           return true;
         }
         const stop = x - Math.sign(x - this.cx) * reach;
@@ -284,6 +285,36 @@
     // Already on it, and not nearly finished (back on her feet afterwards).
     underWay(type) {
       return this.trip === type && !this.pending && (this.walk !== null || !this.player.settling());
+    }
+
+    // Called again while she is already coming: carry on if it is about the
+    // same spot, or bend this walk towards the new one. False if she has to
+    // stop first (it is behind her, or too close to stop at).
+    redirect(x) {
+      if (this.trip !== 'come' || this.pending) return false;
+      const w = this.walk;
+      const r = this.range();
+      const target = L.clamp(x, r.min, r.max);
+      if (Math.abs(target - this.comeX) < this.config.comeSamePx * this.layout.scale) return this.underWay('come');
+      if (!w || w.ending || w.phase === 'stop') return false;
+      const sc = this.layout.scale;
+      const D = this.distances(w.gait);
+      const plan = this.strideTo(target, this.dir, L.remainingDistance(this.motion(w.gait)[w.phase], w.index) * sc + D.stop, D.loop);
+      if (!plan || plan.miss > this.config.comeSamePx * sc) return false;
+      this.comeX = target;
+      w.target = target;
+      w.strideScale = plan.f;
+      if (w.phase === 'loop') this.reconsiderWalk(null);
+      return true;
+    }
+
+    // Strides that take her to window x, walking in direction dir.
+    strideTo(x, dir, ahead, loop) {
+      const r = this.range();
+      const [fMin, fMax] = this.config.comeStrideRange;
+      return L.stridePlan({
+        dist: (x - this.cx) * dir, max: (dir > 0 ? r.max - this.cx : this.cx - r.min), ahead, loop, fMin, fMax,
+      });
     }
 
     // ------------------------------------------------------------ dog bed
@@ -397,7 +428,7 @@
       );
       if (!there) {
         if (this.pending || !this.player.toy) return;
-        await this.turnTo(this.player.toy.x >= this.cx ? 1 : -1);
+        await this.turnTo(this.player.toy.x >= this.cx ? 1 : -1, { eager });
         this.lastAction = 'look';
         await this.playClip('look');
         return;
@@ -528,7 +559,7 @@
     // Something for her to do next. Unless quiet (noticing the mouse), it
     // comes from you, so she hurries to answer (see hurry()).
     request(type, { quiet = false, ...extra } = {}) {
-      if (this.underWay(type)) return;
+      if (type === 'come' ? this.redirect(extra.x) : this.underWay(type)) return;
       this.pending = { ...extra, type, urgent: !quiet };
       this.notify();
       if (!quiet) this.hurry();
@@ -667,7 +698,7 @@
         }
       }
       if (this.treat !== t) return;
-      await this.turnTo(t.x >= this.cx ? 1 : -1);
+      await this.turnTo(t.x >= this.cx ? 1 : -1, { eager: true });
       const { treatEatFrom: from, treatEatTo: to } = this.config;
       this.eating = true;
       try {
@@ -720,12 +751,12 @@
       const f = this.follow;
       const off = f.x < 0 ? 'left' : f.x > this.layout.width ? 'right' : null;
       if (off && this.layout.edges[off]) {
-        await this.doWalk({ toward: off }); // the mouse is on the next screen
+        await this.doWalk({ toward: off, brisk: true }); // the mouse is on the next screen
         return;
       }
       const target = this.followTarget();
       if (Math.abs(target - this.cx) > this.config.followSlackPx * this.layout.scale) {
-        await this.doWalk({ target, follow: true });
+        await this.doWalk({ target, follow: true, brisk: true, ...this.dashTo(target) });
         return;
       }
       if (Date.now() - f.movedAt > this.config.followLookAfterMs && f.lookedAt < f.movedAt) {
@@ -1020,7 +1051,7 @@
           if (await this.doWalk()) this.lastAction = 'walk';
           return;
         case 'come':
-          await this.comeTo(req.x, { eager: Boolean(req.urgent) });
+          await this.onTrip('come', () => this.comeTo(req.x, { eager: Boolean(req.urgent) }));
           return;
         case 'treat':
           await this.eatTreat();
@@ -1177,6 +1208,7 @@
     // already close she just turns that way.
     async comeTo(x, { eager = false } = {}) {
       await this.walkToSpot(x, { eager });
+      if (this.urgent()) return; // you want something else already
       this.lastAction = 'look';
       await this.playClip('look');
     }
@@ -1185,13 +1217,18 @@
     async walkToSpot(x, { eager = false } = {}) {
       const r = this.range();
       const target = L.clamp(x, r.min, r.max);
+      this.comeX = target;
       const D = this.distances();
       const onScreen = this.cx >= r.min && this.cx <= r.max;
       const distance = target - this.cx;
-      if (!onScreen || Math.abs(distance) >= D.start + D.stop) {
-        await this.doWalk({ target, brisk: eager, ...(eager ? this.dashTo(target) : null) });
+      const plan = this.strideTo(target, Math.sign(distance), D.start + D.stop, D.loop);
+      const near = Math.abs(distance) < this.config.comeStrideRange[0] * (D.start + D.stop);
+      if (!onScreen || (plan && !near)) {
+        await this.doWalk({
+          target, brisk: eager, strideScale: plan ? plan.f : 1, ...(eager ? this.dashTo(target) : null),
+        });
       } else if (Math.abs(distance) > 1) {
-        await this.turnTo(Math.sign(distance));
+        await this.turnTo(Math.sign(distance), { eager });
       }
     }
 
@@ -1261,7 +1298,7 @@
           if (!fits(dir)) return false;
         }
       }
-      await this.turnTo(dir); // turn only while standing
+      await this.turnTo(dir, { eager: brisk }); // turn only while standing
 
       const w = {
         gait,
@@ -1273,6 +1310,8 @@
         hitWall: false,
         ending: false,
         loopIndex: -1,
+        phase: 'start',
+        index: -1,
       };
       this.walk = w;
       try {
@@ -1301,12 +1340,13 @@
     // Turn around on the spot (standing pose only). With the turn clip she
     // turns round for real; its last frame is her standing pose mirrored, so
     // flipping her facing as it ends shows exactly the same picture.
-    async turnTo(dir) {
+    // eager: you are waiting for her, so she turns quicker.
+    async turnTo(dir, { eager = false } = {}) {
       if (dir === this.dir) return;
       this.player.showPose('stand');
       const clip = this.manifest.clips.turn;
       if (clip && clip.flipsFacing) {
-        await this.playClip('turn', { rate: this.config.turnClipRate });
+        await this.playClip('turn', { rate: this.config.turnClipRate, hurried: eager || this.urgent() });
         this.dir = dir;
         this.player.showPose('stand');
         return;
@@ -1332,6 +1372,7 @@
       const d = L.stepDistance(dx, f.prevIndex, f.index, f.wrapped) * stride;
       this.cx += this.dir * d * this.layout.scale;
       this.thirst += d;
+      if (this.walk) Object.assign(this.walk, { phase, index: f.index });
       if (phase !== 'loop' || !this.walk) return;
       this.walk.loopIndex = f.index;
       if (f.wrapped) {

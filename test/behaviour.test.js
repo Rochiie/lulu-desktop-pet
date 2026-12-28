@@ -1366,3 +1366,73 @@ test('called to another screen she comes briskly; walking in by herself she stro
     assert.equal(t.player.rates[t.player.history.indexOf('walk_start')], rate);
   }
 });
+
+const still = { weights: { sit: 1 }, holdSeconds: [60, 60] };
+
+test('follow me: she keeps up briskly, and runs when the mouse is far away', async () => {
+  for (const [x, clip, rate] of [[1300, 'walk_start', globalThis.LuluConfig.briskWalkRate], [3300, 'run_start', 1]]) {
+    const t = setup({ config: still, layout: makeLayout(1, 3600), xFraction: 0.1 });
+    await until(() => t.behaviour.onNotify);
+    t.behaviour.setFollow({ active: true, x });
+    await until(() => Math.abs(t.behaviour.cx - x) < 260 && !t.player.playing);
+    t.stop();
+    assert.equal(t.player.history[0], clip);
+    assert.equal(t.player.rates[0], rate);
+    assert.deepEqual(t.errors, []);
+  }
+});
+
+test('come here: she stops at the mouse, not half a stride away', async () => {
+  for (const x of [700, 900, 1000, 1200, 1350, 1500]) {
+    const t = setup({ config: still, layout: makeLayout(1, 2000), xFraction: 0.1 });
+    await until(() => t.behaviour.onNotify);
+    const looked = t.player.next('look');
+    t.behaviour.command('come', { x });
+    await looked;
+    const off = Math.abs(t.behaviour.cx - x);
+    t.stop();
+    // Between one stride and two no whole number of strides fits exactly.
+    assert.ok(off < (x === 700 ? 66 : 2), `${off} px from ${x}`);
+  }
+});
+
+test('called again on the way: the same spot changes nothing, a new one she heads for without stopping', async () => {
+  for (const [phase, second, stops] of [['walk_start', 1500, 1], ['walk_loop', 1500, 1], ['walk_loop', 1800, 1], ['walk_loop', 1250, 1], ['walk_loop', 300, 2]]) {
+    const t = setup({ config: still, layout: makeLayout(1, 2300), xFraction: 0.15 });
+    await until(() => t.behaviour.onNotify);
+    t.behaviour.command('come', { x: 1500 });
+    await t.player.atFrame(phase, 6);
+    const looked = t.player.next('look');
+    t.behaviour.command('come', { x: second });
+    await looked;
+    const off = Math.abs(t.behaviour.cx - second);
+    t.stop();
+    assert.equal(t.player.history.filter((c) => c === 'walk_stop').length, stops, `${second}: ${t.player.history.join(' ')}`);
+    assert.ok(off < 60, `${off} px from ${second}`);
+    assert.deepEqual(t.errors, []);
+  }
+});
+
+test('she turns round quicker when you ask for her, and at her own pace otherwise', async () => {
+  const C = globalThis.LuluConfig;
+  const t = setup({ config: still, layout: makeLayout(1, 2000), xFraction: 0.8 });
+  await until(() => t.behaviour.onNotify);
+  t.behaviour.command('come', { x: 500 });
+  await until(() => t.player.history.includes('walk_start'));
+  t.stop();
+  assert.equal(t.player.history[0], 'turn');
+  assert.deepEqual(t.player.hurries[0], { name: 'turn', at: -1, rate: C.hurryRates.turn });
+  assert.equal(t.behaviour.dir, -1);
+
+  const u = setup({ config: still, layout: makeLayout(1, 2000), xFraction: 0.9 });
+  await until(() => u.behaviour.onNotify);
+  u.behaviour.pending = { type: 'walk' };
+  u.behaviour.notify();
+  await u.player.atFrame('turn', 30);
+  assert.equal(u.player.hurries, undefined);
+  u.behaviour.click(); // now you want her: the rest of the turn hurries
+  await until(() => u.player.history.includes('happy'));
+  u.stop();
+  assert.equal(u.player.hurries[0].name, 'turn');
+  assert.equal(u.behaviour.dir, -1, 'she ends up facing the new way');
+});

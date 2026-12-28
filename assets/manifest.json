@@ -190,7 +190,13 @@
       "endPose": "stand",
       "flipsFacing": true,
       "use": "one-shot: turns around on the spot; ends facing the other way (facing left when drawn unflipped)",
-      "loop": false
+      "loop": false,
+      "exitFrames": [
+        [
+          75,
+          80
+        ]
+      ]
     },
     "spin": {
       "file": "spin.webm",

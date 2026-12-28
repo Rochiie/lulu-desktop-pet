@@ -46,13 +46,18 @@
     // playing speeds up to this rate until she is back on her feet, and she
     // answers from there (clips' exitFrames). Gentler for stopping a walk or
     // a run (her feet must not skid) and for waking up and lying down.
-    hurryRates: Object.freeze({ default: 1.8, walk_stop: 1.4, run_stop: 1.4, wake_up: 1.5, lie_down: 1.5 }),
+    hurryRates: Object.freeze({ default: 1.8, walk_stop: 1.4, run_stop: 1.4, wake_up: 1.5, lie_down: 1.5, turn: 2 }),
     // Coming because you asked (called, a treat, her ball): she walks this
     // much faster than her stroll, or runs if that gets her there in less than
     // runIfFaster of the time (only from far away: a run needs a long way to
     // speed up and slow down).
     briskWalkRate: 1.25,
     runIfFaster: 0.95,
+    // "Come here": her stride may stretch or shorten this much so she stops at
+    // the mouse. Called again within comeSamePx (at Large) of where she is
+    // already heading, she just carries on.
+    comeStrideRange: [0.82, 1.18],
+    comeSamePx: 60,
     headTiltShare: 0.4, // noticing you: head tilt instead of a look
     rollOverShare: 0.35, // petting: roll over for a belly rub instead of a wag
     pawShare: 0.3, // clicking her: offer a paw instead of a wag

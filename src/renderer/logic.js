@@ -200,6 +200,21 @@
     return best;
   }
 
+  // Whole cycles (n) and stride factor (f, within [fMin, fMax]) that carry her
+  // closest to `dist` away, when `ahead` is what start and stop still cover.
+  // Never further than `max`. Returns null if she cannot stop that soon.
+  function stridePlan({ dist, max, ahead, loop, fMin, fMax }) {
+    let best = null;
+    for (let total = ahead, n = 0; fMin * total <= max; total += loop, n += 1) {
+      const f = Math.min(max / total, clamp(dist / total, fMin, fMax));
+      const miss = Math.abs(f * total - dist);
+      if (!best || miss < best.miss - 0.5 || (miss <= best.miss + 0.5 && Math.abs(f - 1) < Math.abs(best.f - 1))) {
+        best = { n, f, miss };
+      }
+    }
+    return best;
+  }
+
   // A route to the bowl: one exact walk if possible, otherwise a first walk to
   // a spot from which an exact walk exists (shortest total distance).
   // Returns an array of legs [{ stop, f }] or null.
@@ -284,6 +299,7 @@
   return {
     displaySize,
     bowlPlan,
+    stridePlan,
     bowlRoute,
     treatPlan,
     moodAt,
