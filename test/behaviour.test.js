@@ -138,6 +138,11 @@ class FakePlayer {
     return true;
   }
 
+  settling() {
+    const exits = this.active && manifest.clips[this.active.name].exitFrames;
+    return Boolean(exits) && this.active.index >= exits.at(-1)[0];
+  }
+
   cut(a, index) {
     (this.cuts = this.cuts || []).push({ name: a.name, at: index });
     this.finish(a, null);
@@ -757,7 +762,7 @@ test('noticing you can be a head tilt; petting a roll-over; a click a paw', asyn
   t.behaviour.notice();
   await t.player.next('head_tilt');
   t.behaviour.pet();
-  await t.player.next('roll_over');
+  await t.player.atFrame('roll_over', 106); // back on her feet (before that, a click is the same hello)
   t.behaviour.click();
   await t.player.next('paw');
   t.stop();
@@ -1173,4 +1178,81 @@ test('grabbed while she gazes, she is picked up and put down standing', async ()
   assert.deepEqual(t.errors, []);
   assert.equal(t.behaviour.pose, 'stand');
   assert.ok(!t.player.history.includes('gaze_out'));
+});
+
+test('quick clicks and petting during a wag do not restart it; a click as it ends does', async () => {
+  const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] } });
+  await until(() => t.behaviour.onNotify);
+  t.behaviour.click();
+  await t.player.atFrame('happy', 6);
+  t.behaviour.click();
+  t.behaviour.pet();
+  await t.player.atFrame('happy', 50);
+  t.behaviour.click();
+  assert.deepEqual(t.player.history, ['happy']);
+  await t.player.atFrame('happy', 90); // back on her feet
+  t.behaviour.click();
+  await until(() => t.player.history.length === 2 && !t.player.playing);
+  t.stop();
+  assert.deepEqual(t.player.history, ['happy', 'happy']);
+  assert.deepEqual(t.errors, []);
+});
+
+test('something else asked for just as she starts to wag still comes straight away', async () => {
+  const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] } });
+  await until(() => t.behaviour.onNotify);
+  t.behaviour.click();
+  await t.player.atFrame('happy', 6);
+  t.behaviour.command('sit');
+  await until(() => t.player.history.includes('sit'));
+  t.stop();
+  assert.deepEqual(t.player.cuts[0], { name: 'happy', at: 6 });
+});
+
+test('clicked while eating: she eats up a little quicker, then wags once', async () => {
+  const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] }, layout: makeLayout(1, 2500) });
+  await until(() => t.behaviour.onNotify);
+  t.behaviour.command('treat', { x: 1900 });
+  await t.player.atFrame('sniff', 5);
+  t.behaviour.click();
+  await t.player.atFrame('sniff', 50);
+  assert.ok(t.player.prop.eaten > 0 && t.player.prop.eaten < 1, `eaten ${t.player.prop.eaten}`);
+  await until(() => t.player.history.includes('happy') && !t.player.playing);
+  t.stop();
+  assert.match(t.player.history.join(' '), /sniff happy$/);
+  assert.equal(t.player.prop, null, 'eaten');
+  assert.deepEqual(t.player.rateChanges, [{ name: 'sniff', rate: globalThis.LuluConfig.hurryRates.default }]);
+  assert.ok(t.player.cuts[0].at >= 101, `stopped eating at frame ${t.player.cuts[0].at}`);
+  assert.deepEqual(t.errors, []);
+});
+
+test('clicked on the way to a treat: she answers, then goes on to eat it', async () => {
+  const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] }, layout: makeLayout(1, 3000), xFraction: 0.1 });
+  await until(() => t.behaviour.onNotify);
+  t.behaviour.command('treat', { x: 2600 });
+  await t.player.atFrame('walk_loop', 5);
+  t.behaviour.click();
+  await t.player.atFrame('sniff', 5);
+  const nose = t.behaviour.cx + globalThis.LuluConfig.treatNoseReach;
+  assert.ok(Math.abs(nose - t.behaviour.treat.x) < 0.5, `nose at ${nose}, bone at ${t.behaviour.treat.x}`);
+  await until(() => t.player.prop === null);
+  t.stop();
+  assert.match(t.player.history.join(' '), /walk_stop happy walk_start .*walk_stop sniff/);
+  assert.deepEqual(t.errors, []);
+});
+
+test('picked up part-way through a treat: she goes back and it has not grown', async () => {
+  const t = setup({ config: { weights: { sit: 1 }, holdSeconds: [60, 60] }, layout: makeLayout(1, 2500) });
+  await until(() => t.behaviour.onNotify);
+  t.behaviour.command('treat', { x: 1900 });
+  await t.player.atFrame('sniff', 50);
+  const eaten = t.player.prop.eaten;
+  assert.ok(eaten > 0 && eaten < 1, `eaten ${eaten}`);
+  t.behaviour.beginDrag();
+  t.behaviour.endDrag();
+  await t.player.atFrame('sniff', 5);
+  assert.equal(t.player.prop.eaten, eaten);
+  await until(() => t.player.prop === null);
+  t.stop();
+  assert.deepEqual(t.errors, []);
 });

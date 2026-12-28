@@ -52,6 +52,8 @@
       this.idleSleep = false; // asleep because the user is away
       this.napEnds = 0;
       this.pending = null; // { type } waiting for the next safe point
+      this.answering = false; // reacting to a click or petting
+      this.eating = false; // nose down at a treat that is not finished yet
       this.lastAction = null;
       this.lastPet = -Infinity;
       this.lastNotice = -Infinity;
@@ -500,11 +502,20 @@
       if (!this.player.playing || this.dragging || this.carrying) return;
       const rates = this.config.hurryRates;
       const rate = rates[this.player.playing] || rates.default;
-      this.player.cutShort(rate);
+      if (this.eating) this.player.setRate(rate); // she eats up first (see eatTreat())
+      else this.player.cutShort(rate);
+    }
+
+    // Already wagging (or giving a paw, or rolling over) because of you, and
+    // not back on her feet from it yet: another click or rub is the same hello,
+    // so it must not start her reaction over.
+    reacting() {
+      return (this.answering || this.player.playing === 'happy') && !this.player.settling();
     }
 
     click() {
-      this.request(this.maybeTrick('paw', this.config.pawShare, 'happy'));
+      if (this.reacting()) return;
+      this.request(this.maybeTrick('paw', this.config.pawShare, 'happy'), { reaction: true });
     }
 
     command(name, args = {}) {
@@ -594,7 +605,9 @@
       this.player.setProp(null);
     }
 
-    // Walk up to the bone, eat it (sniff), and wag (happy).
+    // Walk up to the bone, eat it (sniff), and wag (happy). Asked for something
+    // on the way, she does that first and comes back for the bone; asked while
+    // she is eating, she finishes the bone first, a little quicker.
     async eatTreat() {
       const t = this.treat;
       if (!t) return;
@@ -604,17 +617,34 @@
           t.x = plan.boneX; // she moved since it dropped (a drag or a walk): line it up
           this.player.moveProp(t.x);
         }
-        if (Math.abs(plan.stop - this.cx) > 1) await this.doWalk({ target: plan.stop });
+        if (Math.abs(plan.stop - this.cx) > 1) {
+          await this.doWalk({ target: plan.stop });
+          if (this.pending && Math.abs(plan.stop - this.cx) > 1) return;
+        }
       }
       if (this.treat !== t) return;
       await this.turnTo(t.x >= this.cx ? 1 : -1);
       const { treatEatFrom: from, treatEatTo: to } = this.config;
-      await this.playClip('sniff', {
-        onFrame: (f) => this.player.setPropEaten(L.clamp((f.t - from) / (to - from), 0, 1)),
-      });
-      this.clearTreat();
+      this.eating = true;
+      try {
+        await this.playClip('sniff', {
+          onFrame: (f) => {
+            if (this.treat !== t) return;
+            const seconds = f.index / this.manifest.fps;
+            // Never less than before: she may have been picked up part-way.
+            t.eaten = Math.max(t.eaten || 0, L.clamp((seconds - from) / (to - from), 0, 1));
+            this.player.setPropEaten(t.eaten);
+            if (t.eaten < 1) return;
+            this.clearTreat();
+            this.eating = false;
+            if (this.urgent()) this.hurry(); // all gone: now she can answer
+          },
+        });
+      } finally {
+        this.eating = false;
+      }
       this.lastAction = 'sniff';
-      await this.playClip('happy');
+      if (!this.urgent()) await this.playClip('happy');
     }
 
     // ------------------------------------------------------------ follow me
@@ -760,7 +790,8 @@
       }
       if (now - this.lastPet < this.config.petCooldownMs) return;
       this.lastPet = now;
-      this.request(this.maybeTrick('roll_over', this.config.rollOverShare, 'happy'));
+      if (this.reacting()) return;
+      this.request(this.maybeTrick('roll_over', this.config.rollOverShare, 'happy'), { reaction: true });
     }
 
     // ------------------------------------------------------------ control flow
@@ -837,8 +868,16 @@
 
     async step() {
       const req = this.takePending();
-      if (this.pose === 'sleep') await this.sleepStep(req);
-      else await this.standStep(req);
+      if (this.pose === 'sleep') {
+        await this.sleepStep(req);
+        return;
+      }
+      this.answering = Boolean(req && req.reaction);
+      try {
+        await this.standStep(req);
+      } finally {
+        this.answering = false;
+      }
     }
 
     // hurried (default: whether you are waiting for her) makes the clip

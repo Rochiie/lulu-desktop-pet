@@ -516,6 +516,14 @@
       return true;
     }
 
+    // The playing clip's action is over and she is back in its end pose for
+    // the rest of it (its last run of exitFrames).
+    settling() {
+      const a = this.active;
+      const exits = a && this.manifest.clips[a.name].exitFrames;
+      return Boolean(exits) && a.lastIndex >= exits[exits.length - 1][0];
+    }
+
     _cutHere(a) {
       this._keepForFade(a);
       this._finish(a, null);
