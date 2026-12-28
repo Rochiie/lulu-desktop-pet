@@ -23,10 +23,23 @@
   const FRAME_TIMER_MAX_MS = 25;
   const END_WATCH_FRAMES = 2; // see _watchEnd
   const FRAME_EPSILON = 1e-3; // frames; absorbs rounding in currentTime
-  // Once a clip has played, Chromium keeps its decoder (about 4.5 MB) until the
-  // video is reloaded. Reloading a clip that has sat unused this long frees it;
-  // a reloaded clip still starts within a frame, so hand-overs stay seamless.
+  // A loaded clip holds 2 to 6 MB. One that has sat unused this long is
+  // unloaded; loading it again takes about 10 ms, well inside one frame, so
+  // from a still pose nobody can tell.
   const RELEASE_IDLE_MS = 20000;
+  // Clips that take over while she is moving must start at once, so they are
+  // loaded as soon as the clip before them plays.
+  const FOLLOWED_BY = Object.freeze({
+    walk_start: ['walk_loop', 'walk_stop'],
+    walk_loop: ['walk_stop'],
+    run_start: ['run_loop', 'run_stop'],
+    run_loop: ['run_stop'],
+    lie_down: ['sleep_loop'],
+    gaze_in: ['gaze_loop', 'gaze_out'],
+    gaze_loop: ['gaze_out'],
+    pickup_lift: ['pickup_held', 'pickup_down'],
+    pickup_held: ['pickup_down'],
+  });
   // A clip cut short (a click, a grab) fades out over this long on top of
   // whatever comes next, instead of snapping to it in one frame.
   const CUT_FADE_MS = 140;
@@ -286,7 +299,7 @@
       this.names = new Map(); // video or pose image -> { clip } / { pose }
       this.mediaHost = mediaHost;
       this.videos = new Map();
-      this.releaseTimers = new Map(); // clip name -> timer that frees its decoder
+      this.releaseTimers = new Map(); // clip name -> timer that unloads it
       this.poses = new Map();
       this.active = null;
       this.turning = null;
@@ -343,7 +356,8 @@
           throw new Error(`Could not load ${file}: ${err.message}`);
         }));
       }
-      await Promise.all(jobs);
+      await Promise.all(jobs); // every clip works on this PC; now keep only what she uses
+      for (const name of this.videos.keys()) this._releaseLater(name);
     }
 
     // Confirms the VP9 alpha channel is actually decoded on this machine. If
@@ -470,8 +484,12 @@
       if (this.turning) return Promise.reject(new Error(`Cannot play ${name} while turning`));
       const video = this.videos.get(name);
       if (!video) return Promise.reject(new Error(`Unknown clip ${name}`));
-      clearTimeout(this.releaseTimers.get(name));
-      this.releaseTimers.delete(name);
+      this._ensureLoaded(name);
+      for (const next of FOLLOWED_BY[name] || []) {
+        if (!this.videos.has(next)) continue;
+        this._ensureLoaded(next);
+        this._releaseLater(next);
+      }
       return new Promise((resolve, reject) => {
         const a = {
           name, video, onFrame, resolve, reject, rate,
@@ -1257,13 +1275,31 @@
       else a.resolve();
     }
 
-    // Reload a clip that stays unused for RELEASE_IDLE_MS, freeing its decoder.
+    // (Loading resets the playback rate, so do this before setting it.)
+    _ensureLoaded(name) {
+      clearTimeout(this.releaseTimers.get(name));
+      this.releaseTimers.delete(name);
+      const video = this.videos.get(name);
+      if (!video.hasAttribute('src')) video.src = this.assetBase + this.manifest.clips[name].file;
+    }
+
+    // Unload a clip now, unless it is playing or about to take over.
+    // Returns whether it did.
+    _release(name) {
+      const playing = this.active && this.active.name;
+      if (playing === name || (FOLLOWED_BY[playing] || []).includes(name)) return false;
+      const video = this.videos.get(name);
+      video.removeAttribute('src');
+      video.load();
+      return true;
+    }
+
+    // Unload a clip once it has stayed unused for RELEASE_IDLE_MS.
     _releaseLater(name) {
       clearTimeout(this.releaseTimers.get(name));
       this.releaseTimers.set(name, setTimeout(() => {
         this.releaseTimers.delete(name);
-        if (this.active && this.active.name === name) return;
-        this.videos.get(name).load();
+        if (!this._release(name)) this._releaseLater(name);
       }, RELEASE_IDLE_MS));
     }
   }

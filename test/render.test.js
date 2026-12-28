@@ -11,7 +11,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const electron = require('electron');
 
-const SCENARIOS = ['treat', 'click-while-eating', 'clicks', 'squeak'];
+const SCENARIOS = ['treat', 'click-while-eating', 'clicks', 'squeak', 'unloaded'];
 const TIMEOUT_MS = 28000;
 
 let data;
@@ -89,4 +89,13 @@ test('the squeak is two chirps, the second softer, then silence', { timeout: TIM
   assert.ok(r.first > 0.15 && r.first < 0.6, `first ${r.first}`);
   assert.ok(r.second > 0.05 && r.second < r.first, `second ${r.second}`);
   assert.equal(r.after, 0);
+});
+
+test('clips she is not using are unloaded, and load again in time', { timeout: TIMEOUT_MS + 1000 }, async () => {
+  const r = await result('unloaded');
+  assert.deepEqual(r.idle, []);
+  const walk = ['walk_loop', 'walk_start', 'walk_stop'];
+  assert.deepEqual(r.walking.sort(), walk);
+  assert.deepEqual(r.stillWalking.sort(), walk, 'the clips a walk still needs stay loaded');
+  assert.match(r.clips.join(' '), /^walk_start (walk_loop )?walk_stop look sit$/);
 });

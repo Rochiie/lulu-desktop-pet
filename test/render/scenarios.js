@@ -61,6 +61,21 @@ async function runScenario(name) {
   };
 
   await until(() => behaviour.onNotify, 'her to stand');
+  if (name === 'unloaded') {
+    // Nothing loaded: she must still walk over and sit without a hitch.
+    const loaded = () => [...player.videos].filter(([, v]) => v.hasAttribute('src')).map(([clip]) => clip);
+    for (const clip of player.videos.keys()) player._release(clip);
+    seen.idle = loaded();
+    behaviour.command('come', { x: 900 });
+    await until(() => playing('walk_start', 2), 'her to walk');
+    seen.walking = loaded();
+    for (const clip of player.videos.keys()) player._release(clip);
+    seen.stillWalking = loaded();
+    await until(() => seen.clips.includes('look'), 'her to arrive');
+    behaviour.command('sit');
+    await until(() => playing('sit', 40), 'her to sit');
+    return seen;
+  }
   if (name === 'clicks') {
     behaviour.click();
     for (let i = 0; i < 4; i += 1) {

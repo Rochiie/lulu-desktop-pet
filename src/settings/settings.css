@@ -55,6 +55,8 @@ h2 {
 }
 .muted { color: var(--muted); margin: 0; }
 .hint { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+#memory { margin: 0; }
+#forget { margin-top: 12px; }
 
 section {
   background: var(--card);

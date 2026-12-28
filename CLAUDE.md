@@ -44,10 +44,10 @@ All animation is finished and lives in `assets/`. Do not regenerate or edit the 
 
 ## Rendering
 
-- Preload all 11 clips as `<video muted playsinline preload="auto">` elements.
+- Clips are `<video muted playsinline preload="auto">` elements. All are loaded at start-up (which proves they work), then any clip unused for 20 s is unloaded to save memory (about 50 MB) and loaded again when needed (about 10 ms, inside one frame; measured 2026-12-28).
 - Draw the active video to a `<canvas>` each frame at Lulu's x position, flipped with `scale(-1, 1)` when facing left. Drawing to canvas also gives the hit-test pixels. Wake for each frame with a timer aimed just past the frame's due time (from `currentTime`), not `requestVideoFrameCallback` or `requestAnimationFrame`: those tick on every display refresh (240×/s on a 240 Hz screen) and cost about a third of her animation CPU (measured 2026-11-21). The same goes for the turn, the cut-short fade and the ambient loop (ball, bone, snow): timers at 60/30/20 per second, never `requestAnimationFrame` (snow alone cost twice as much on it).
 - Only Lulu and her shadow are redrawn every frame. Bed, bowl, ball and treat sit on their own canvases (`#back` behind her, `#front` in front) that are repainted only when they change.
-- Switch clips on the `ended` event with zero gap. The next clip should already be loaded and seeked to 0. Loops (`walk_loop`, `sleep_loop`) play with `loop = true` until the state machine changes.
+- Switch clips on the `ended` event with zero gap. From a still pose the next clip may load on the spot; clips that take over mid-movement are loaded ahead (`FOLLOWED_BY` in player.js). Loops (`walk_loop`, `sleep_loop`) play with `loop = true` until the state machine changes.
 - During a static hold, draw the matching pose PNG.
 - Keep hardware acceleration on. Pause the render loop entirely while hidden.
 - If VP9 alpha doesn't render on Cody's machine, fall back to PNG frame sequences extracted with `ffmpeg -c:v libvpx-vp9 -i clip.webm frames/%04d.png` (the `-c:v libvpx-vp9` before `-i` is needed to keep the alpha).
