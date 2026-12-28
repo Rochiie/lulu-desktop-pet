@@ -29,6 +29,13 @@
     <section>
       <h2>Personality</h2>
       <div class="row">
+        <label for="energy">Energy</label>
+        <output data-for="energy"></output>
+        <input type="range" id="energy" min="-1" max="1" step="0.25">
+        <div class="ends"><span>Calm</span><span>Playful</span></div>
+        <p class="hint">Calm: she mostly rests and sits. Playful: more walks, tricks and zoomies.</p>
+      </div>
+      <div class="row">
         <label for="lookMultiplier">Looks at you</label>
         <output for="lookMultiplier" data-for="lookMultiplier"></output>
         <input type="range" id="lookMultiplier" min="0.25" max="2" step="0.25">
@@ -69,6 +76,18 @@
       <label class="switch"><input type="checkbox" id="dogBed"><span>Dog bed: she naps in it (drag it to move it)</span></label>
       <label class="switch"><input type="checkbox" id="toy"><span>Squeaky ball: drag and let go to throw it</span></label>
       <label class="switch"><input type="checkbox" id="shadow"><span>Soft shadow under her</span></label>
+    </section>
+
+    <section>
+      <h2>Sound</h2>
+      <div class="row">
+        <label for="volume">Volume</label>
+        <output data-for="volume"></output>
+        <input type="range" id="volume" min="0" max="1" step="0.1">
+        <div class="ends"><span>Silent</span><span>Loud</span></div>
+        <p class="hint">Her ball squeaks when you click it or send her to play. She is quiet otherwise.</p>
+      </div>
+      <label class="switch"><input type="checkbox" id="mute"><span>Mute</span></label>
     </section>
 
     <section>

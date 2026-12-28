@@ -23,7 +23,7 @@
 
   class Behaviour {
     constructor({
-      player, manifest, config, api, extents, prefs, tune, prepareLayout, sleepExtents = null,
+      player, manifest, config, api, extents, prefs, tune, prepareLayout, sleepExtents = null, sound,
       rng = Math.random, clock = () => new Date(),
     }) {
       this.player = player;
@@ -33,6 +33,7 @@
       this.clipExtents = extents; // clip pixels, facing right
       this.sleepExtents = sleepExtents || extents; // her lying pose, clip pixels, facing right
       this.tune = tune;
+      this.sound = sound; // { setVolume, squeak }
       this.prepareLayout = prepareLayout; // resizes the canvas for a new layout
       this.rng = rng;
       this.clock = clock;
@@ -143,7 +144,10 @@
 
     // Preferences from the Settings window, applied live.
     setPrefs(prefs) {
+      const louder = this.running && prefs.volume !== this.prefs.volume;
       this.prefs = prefs;
+      this.sound.setVolume(prefs.volume);
+      if (louder) this.sound.squeak(); // so you can hear how loud that is
       this.pace = this.clampPace(prefs.walkPace);
       this.player.setShadows(prefs.shadow);
       this.syncProps();
@@ -389,6 +393,7 @@
     // The ball was clicked: it squeaks and she comes to play.
     pokeToy() {
       this.player.squeakToy();
+      this.sound.squeak();
       if (this.pose !== 'sleep') this.request('toy');
     }
 
@@ -434,13 +439,16 @@
         return;
       }
       this.lastAction = 'toy';
-      await this.playClip('play', { onFrame: (f) => this.nudgeToy(f) });
+      await this.playClip('play', { onFrame: (f) => this.nudgeToy(f, eager) });
     }
 
-    nudgeToy(f) {
+    // aloud: you sent her to play, so it may squeak out loud; when she plays by
+    // herself she never disturbs you.
+    nudgeToy(f, aloud) {
       for (const [frame, push] of this.config.toyNudgeFrames) {
         if (f.prevIndex < frame && f.index >= frame && this.player.toy && this.player.toy.resting) {
           this.player.squeakToy();
+          if (aloud) this.sound.squeak();
           this.player.launchToy(this.dir * push * this.layout.scale, 0);
         }
       }
@@ -769,7 +777,8 @@
     }
 
     mood() {
-      return L.scaleMood(L.moodAt(this.clock().getHours(), this.config.moods), this.prefs.moodStrength);
+      const mood = L.scaleMood(L.moodAt(this.clock().getHours(), this.config.moods), this.prefs.moodStrength);
+      return L.energize(mood, this.prefs.energy, this.config);
     }
 
     weightsFor(mood) {

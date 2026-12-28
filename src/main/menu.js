@@ -84,6 +84,7 @@ function buildMenuTemplate(s, a) {
       click: (item) => a.setAvoidFullscreen(item.checked),
     },
     { type: 'separator' },
+    { label: 'Mute sounds', type: 'checkbox', checked: s.mute, click: () => a.setMute(!s.mute) },
     { label: 'Settings…', click: () => a.openSettings() },
     {
       label: s.canStartWithWindows ? 'Start with Windows' : 'Start with Windows (installed app only)',

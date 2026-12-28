@@ -5,6 +5,14 @@
 
 // eslint-disable-next-line no-unused-vars
 async function runScenario(name) {
+  if (name === 'squeak') {
+    // Into a recording, not the speakers.
+    const ctx = new OfflineAudioContext(1, 44100 / 2, 44100);
+    window.LuluSound.squeak(ctx, 1, 0);
+    const wave = (await ctx.startRendering()).getChannelData(0);
+    const loudest = (from, to) => wave.slice(from * 44100, to * 44100).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    return { first: loudest(0, 0.13), second: loudest(0.17, 0.27), after: loudest(0.28, 0.5) };
+  }
   const { behaviour, player } = window.__lulu;
   behaviour.config = { ...behaviour.config, tuneHoldSeconds: [60, 60], pawShare: 0, idleClipChance: 0 };
 

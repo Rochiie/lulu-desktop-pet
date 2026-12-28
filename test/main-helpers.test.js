@@ -182,3 +182,12 @@ test('the Tricks menu lists only tricks whose clips are installed', () => {
   assert.deepEqual(asked, [['trick', 'dig'], ['throwToy']]);
   assert.equal(buildMenuTemplate({ ...s, toy: false }, a).some((i) => i.label === 'Throw her ball'), false);
 });
+
+test('energy and sound settings', () => {
+  const { prefsFor } = require('../src/main/settings');
+  assert.deepEqual([DEFAULTS.energy, DEFAULTS.volume, DEFAULTS.mute], [0, 0.4, false]);
+  const bad = sanitize({ energy: 5, volume: -1, mute: 'yes' });
+  assert.deepEqual([bad.energy, bad.volume, bad.mute], [0, 0.4, false]);
+  assert.equal(prefsFor(sanitize({ volume: 0.7 })).volume, 0.7);
+  assert.equal(prefsFor(sanitize({ volume: 0.7, mute: true })).volume, 0);
+});

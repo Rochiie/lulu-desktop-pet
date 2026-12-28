@@ -5,8 +5,8 @@
 
   const api = window.luluSettings;
   const $ = (id) => document.getElementById(id);
-  const SLIDERS = ['lookMultiplier', 'moodStrength', 'walkPace', 'tripChance', 'followSeconds'];
-  const SWITCHES = ['noticeMouse', 'walkBetweenScreens', 'walkIn', 'avoidFullscreen', 'waterBowl', 'dogBed', 'toy', 'shadow', 'startWithWindows'];
+  const SLIDERS = ['energy', 'volume', 'lookMultiplier', 'moodStrength', 'walkPace', 'tripChance', 'followSeconds'];
+  const SWITCHES = ['noticeMouse', 'walkBetweenScreens', 'walkIn', 'avoidFullscreen', 'waterBowl', 'dogBed', 'toy', 'shadow', 'mute', 'startWithWindows'];
   const SEND_DELAY_MS = 120;
 
   let view = null;
@@ -14,6 +14,8 @@
   let sendTimer = null;
 
   const format = {
+    energy: (v) => (v === 0 ? 'Normal' : `${Math.abs(v) < 0.6 ? 'A bit ' : Math.abs(v) === 1 ? 'Very ' : ''}${v < 0 ? 'calm' : 'playful'}`.replace(/^./, (c) => c.toUpperCase())),
+    volume: (v) => (v === 0 ? 'Silent' : `${Math.round(v * 100)}%`),
     lookMultiplier: (v) => (v === 1 ? 'Normal' : `${v}×`),
     moodStrength: (v) => (v === 0 ? 'Off' : `${Math.round(v * 100)}%`),
     walkPace: (v) => (Math.abs(v - 1) < 0.001 ? 'Normal' : `${Math.round(v * 100)}%`),

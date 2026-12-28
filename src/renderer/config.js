@@ -73,6 +73,14 @@
       Object.freeze({ name: 'night', from: 22, to: 6, weights: { walk: 0.4, look: 0.6, sniff: 0.5, nap: 6, yawn: 3, zoomies: 0.15, dig: 0.4 }, hold: 1.5, nap: 3 }),
     ]),
 
+    // The Energy setting: at full "playful" these actions happen this many
+    // times as often (and as rarely at full "calm"); restful ones the other way
+    // round. Likewise how long she stands still between actions.
+    energyActive: Object.freeze(['walk', 'zoomies', 'toy', 'play', 'dig', 'roll_over', 'paw', 'beg']),
+    energyRestful: Object.freeze(['nap', 'sit', 'gaze', 'yawn']),
+    energyFactor: 2.5,
+    energyHoldFactor: 2,
+
     // She notices the mouse coming near (within this many window pixels of
     // her nose or tail, at Large) and looks up at you, at most once per cooldown.
     noticeRadiusPx: 200,

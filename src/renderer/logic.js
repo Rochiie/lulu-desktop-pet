@@ -144,6 +144,18 @@
     return { ...mood, weights, hold: soften(mood.hold), nap: soften(mood.nap) };
   }
 
+  // The mood, made livelier or calmer. energy: -1 calm, 0 unchanged, 1 playful.
+  function energize(mood, energy, cfg) {
+    const more = cfg.energyFactor ** energy;
+    const weights = { ...mood.weights };
+    const scale = (actions, k) => actions.forEach((a) => {
+      weights[a] = (weights[a] === undefined ? 1 : weights[a]) * k;
+    });
+    scale(cfg.energyActive, more);
+    scale(cfg.energyRestful, 1 / more);
+    return { ...mood, weights, hold: mood.hold / cfg.energyHoldFactor ** energy };
+  }
+
   function applyMood(weights, mood) {
     const out = {};
     for (const [action, w] of Object.entries(weights)) {
@@ -305,6 +317,7 @@
     moodAt,
     scaleMood,
     applyMood,
+    energize,
     createRubDetector,
     clamp,
     randRange,

@@ -445,6 +445,10 @@ function setAvoidFullscreen(on) {
   applySettingsPatch({ avoidFullscreen: on });
 }
 
+function setMute(on) {
+  applySettingsPatch({ mute: on });
+}
+
 function syncLoginItem() {
   if (!app.isPackaged) return;
   const actual = app.getLoginItemSettings().openAtLogin;
@@ -524,6 +528,7 @@ const menuActions = {
   setWalkBetweenScreens,
   setAvoidFullscreen,
   setStartWithWindows,
+  setMute,
   hideForAnHour,
   show: showByUser,
   checkForUpdates: () => state.updater.checkNow(),
@@ -548,6 +553,7 @@ function menuState() {
     hiddenByUser: state.hiddenByUser,
     following: state.following,
     toy: s.toy,
+    mute: s.mute,
     tricks: availableTricks(state.manifest.clips),
     version: app.getVersion(),
     updatesAvailable: state.updater !== null,

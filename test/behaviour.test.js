@@ -266,12 +266,14 @@ const PREFS = {
   followSeconds: 60, noticeMouse: true, walkIn: true,
   waterBowl: false, bowlX: 0.85, shadow: true,
   dogBed: false, bedX: 0.12, toy: false, toyX: 0.6, snow: 'off',
+  energy: 0, volume: 0.4,
 };
 
 function setup({ config = {}, layout = makeLayout(1, 1500), xFraction = 0.5, cross = null, clock = NOON, prefs = {} } = {}) {
   const player = new FakePlayer();
   const errors = [];
   const positions = [];
+  const sound = { volume: null, squeaks: 0, setVolume(v) { this.volume = v; }, squeak() { this.squeaks += 1; } };
   const api = {
     reportError: (msg) => errors.push(msg),
     savePosition: (f) => positions.push({ f, cx: behaviour.cx, dir: behaviour.dir, width: behaviour.layout.width }),
@@ -307,6 +309,7 @@ function setup({ config = {}, layout = makeLayout(1, 1500), xFraction = 0.5, cro
     tune: false,
     prepareLayout: () => {},
     clock,
+    sound,
   });
   player.width = layout.width;
   behaviour.applyLayout(layout, { xFraction });
@@ -315,7 +318,7 @@ function setup({ config = {}, layout = makeLayout(1, 1500), xFraction = 0.5, cro
   behaviour.setRunning(true);
   const stop = () => behaviour.setRunning(false);
   running.add(stop);
-  return { player, behaviour, api, errors, positions, stop };
+  return { player, behaviour, api, errors, positions, sound, stop };
 }
 
 const until = async (predicate, ms = 5000) => {
@@ -1435,4 +1438,43 @@ test('she turns round quicker when you ask for her, and at her own pace otherwis
   u.stop();
   assert.equal(u.player.hurries[0].name, 'turn');
   assert.equal(u.behaviour.dir, -1, 'she ends up facing the new way');
+});
+
+test('energy: calm rests more and moves less, playful the other way; normal changes nothing', () => {
+  const t = setup();
+  t.stop();
+  const at = (energy) => {
+    t.behaviour.prefs = { ...PREFS, energy };
+    const mood = t.behaviour.mood();
+    return { ...t.behaviour.weightsFor(mood), hold: mood.hold };
+  };
+  const [calm, normal, playful] = [at(-1), at(0), at(1)];
+  assert.ok(calm.walk < normal.walk && normal.walk < playful.walk);
+  assert.ok(calm.nap > normal.nap && normal.nap > playful.nap);
+  assert.ok(calm.hold > normal.hold && normal.hold > playful.hold);
+  assert.equal(calm.look, playful.look);
+  t.behaviour.prefs = { ...PREFS, energy: 0 };
+  assert.equal(normal.walk, globalThis.LuluConfig.weights.walk);
+});
+
+test('her ball squeaks aloud when you ask for it, not when she plays by herself', async () => {
+  for (const [ask, aloud] of [[true, true], [false, false]]) {
+    const t = setup({ config: still, layout: makeLayout(1, 2000), xFraction: 0.15, prefs: { toy: true, toyX: 0.7 } });
+    await until(() => t.behaviour.onNotify);
+    if (ask) t.behaviour.pokeToy();
+    else { t.behaviour.pending = { type: 'toy' }; t.behaviour.notify(); }
+    await until(() => t.player.launches && t.player.launches.length > 0);
+    t.stop();
+    assert.equal(t.sound.squeaks > 1, aloud, `${t.sound.squeaks} squeaks`);
+    assert.equal(t.sound.volume, 0.4);
+  }
+});
+
+test('changing the volume lets you hear it; other settings are silent', async () => {
+  const t = setup({ config: still });
+  t.behaviour.setPrefs({ ...PREFS, energy: 1 });
+  assert.equal(t.sound.squeaks, 0);
+  t.behaviour.setPrefs({ ...PREFS, energy: 1, volume: 0.8 });
+  assert.deepEqual([t.sound.squeaks, t.sound.volume], [1, 0.8]);
+  t.stop();
 });

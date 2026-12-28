@@ -20,6 +20,8 @@ const RANGES = Object.freeze({
   tripChance: Object.freeze([0, 0.6]), // share of walks that visit another screen
   lookMultiplier: Object.freeze([0.25, 2]), // how often she looks at you, x normal
   moodStrength: Object.freeze([0, 1]), // 0 = same all day, 1 = full daily rhythm
+  energy: Object.freeze([-1, 1]), // -1 = calm, 0 = normal, 1 = playful
+  volume: Object.freeze([0, 1]), // how loud her sounds are
   followSeconds: Object.freeze([30, 300]), // how long "Follow me" lasts
   bowlX: Object.freeze([0, 1]), // where her water bowl sits, as a share of the screen width
   bedX: Object.freeze([0, 1]), // where her bed sits
@@ -34,7 +36,7 @@ const PLACE_KEYS = Object.freeze(['bowlX', 'bedX', 'toyX']);
 
 const BOOLEAN_KEYS = Object.freeze([
   'startWithWindows', 'walkBetweenScreens', 'avoidFullscreen', 'noticeMouse', 'walkIn', 'waterBowl',
-  'shadow', 'dogBed', 'toy',
+  'shadow', 'dogBed', 'toy', 'mute',
 ]);
 
 const DEFAULTS = Object.freeze({
@@ -48,6 +50,9 @@ const DEFAULTS = Object.freeze({
   tripChance: 0.25,
   lookMultiplier: 1,
   moodStrength: 1,
+  energy: 0,
+  volume: 0.4,
+  mute: false,
   followSeconds: 60,
   noticeMouse: true,
   walkIn: true,
@@ -65,7 +70,7 @@ const DEFAULTS = Object.freeze({
 const USER_KEYS = Object.freeze([
   'size', 'startWithWindows', 'walkBetweenScreens', 'avoidFullscreen', 'walkPace',
   'tripChance', 'lookMultiplier', 'moodStrength', 'followSeconds', 'noticeMouse', 'walkIn',
-  'waterBowl', 'shadow', 'dogBed', 'toy', 'snow',
+  'waterBowl', 'shadow', 'dogBed', 'toy', 'snow', 'energy', 'volume', 'mute',
 ]);
 
 const SAVE_DELAY_MS = 500;
@@ -96,6 +101,8 @@ function prefsFor(values) {
     tripChance: values.tripChance,
     lookMultiplier: values.lookMultiplier,
     moodStrength: values.moodStrength,
+    energy: values.energy,
+    volume: values.mute ? 0 : values.volume,
     followSeconds: values.followSeconds,
     noticeMouse: values.noticeMouse,
     walkIn: values.walkIn,

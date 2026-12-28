@@ -26,6 +26,7 @@ ipcMain.handle('lulu:init', () => ({
     followSeconds: 60, noticeMouse: false, walkIn: false,
     waterBowl: false, bowlX: 0.85, shadow: false,
     dogBed: false, bedX: 0.12, toy: false, toyX: 0.6, snow: 'off',
+    energy: 0, volume: 0, // never makes a sound
   },
   layout: {
     seq: 1, reason: 'init', width: WIDTH, height: manifest.height, scale: 1, displayId: 1,

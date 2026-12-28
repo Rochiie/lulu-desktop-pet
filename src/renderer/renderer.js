@@ -243,6 +243,7 @@
       if (pointer) pointer.reset();
     };
 
+    const sound = new window.LuluSound.Sound({ onError: (err) => api.reportError(`Sound: ${describe(err)}`) });
     behaviour = new window.LuluBehaviour({
       player,
       manifest,
@@ -253,6 +254,7 @@
       prefs,
       tune,
       prepareLayout,
+      sound,
     });
     const hitTester = new window.LuluHitTester({
       manifest,

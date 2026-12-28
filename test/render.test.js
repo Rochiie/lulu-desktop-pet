@@ -11,7 +11,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const electron = require('electron');
 
-const SCENARIOS = ['treat', 'click-while-eating', 'clicks'];
+const SCENARIOS = ['treat', 'click-while-eating', 'clicks', 'squeak'];
 const TIMEOUT_MS = 28000;
 
 let data;
@@ -82,4 +82,11 @@ test('clicked while eating, she finishes the treat, then wags once', { timeout: 
 test('several quick clicks are one wag, not a wag that keeps restarting', { timeout: TIMEOUT_MS + 1000 }, async () => {
   const r = await result('clicks');
   assert.deepEqual(r.clips, ['happy']);
+});
+
+test('the squeak is two chirps, the second softer, then silence', { timeout: TIMEOUT_MS + 1000 }, async () => {
+  const r = await result('squeak');
+  assert.ok(r.first > 0.15 && r.first < 0.6, `first ${r.first}`);
+  assert.ok(r.second > 0.05 && r.second < r.first, `second ${r.second}`);
+  assert.equal(r.after, 0);
 });
