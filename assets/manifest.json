@@ -184,19 +184,29 @@
     },
     "turn": {
       "file": "turn.webm",
-      "frames": 81,
-      "seconds": 3.375,
+      "frames": 84,
+      "seconds": 3.5,
       "startPose": "stand",
       "endPose": "stand",
-      "flipsFacing": true,
-      "use": "one-shot: turns around on the spot; ends facing the other way (facing left when drawn unflipped)",
+      "use": "one-shot: turns around on the spot; starts facing the other way (left when drawn unflipped), ends facing right",
       "loop": false,
+      "startsFlipped": true,
       "exitFrames": [
         [
-          75,
-          80
+          69,
+          83
         ]
       ]
+    },
+    "turn_walk": {
+      "file": "turn_walk.webm",
+      "frames": 87,
+      "seconds": 3.625,
+      "startPose": "stand",
+      "endPose": "stand",
+      "startsFlipped": true,
+      "use": "one-shot instead of turn and walk_start: turns around and walks straight off (hands over to walk_loop like walk_start)",
+      "loop": false
     },
     "spin": {
       "file": "spin.webm",
@@ -397,7 +407,7 @@
       "loop": false,
       "exitFrames": [
         [
-          62,
+          63,
           82
         ]
       ]
@@ -422,8 +432,8 @@
     },
     "pickup_held": {
       "file": "pickup_held.webm",
-      "frames": 35,
-      "seconds": 1.458,
+      "frames": 60,
+      "seconds": 2.5,
       "startPose": "held",
       "endPose": "held",
       "use": "held up while you drag her: loop seamlessly",

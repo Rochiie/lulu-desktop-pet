@@ -58,11 +58,36 @@
     return d;
   }
 
-  // Distance still to go in this pass of the clip after frame `index`.
-  function remainingDistance(dx, index) {
+  // Distance still to go after frame `index`, up to (not including) `end`.
+  function remainingDistance(dx, index, end = dx.length) {
     let d = 0;
-    for (let i = index + 1; i < dx.length; i += 1) d += dx[i];
+    for (let i = index + 1; i < end; i += 1) d += dx[i];
     return d;
+  }
+
+  // Which of the loop's steps frame `index` is in ends at this frame (-1, before
+  // the first frame, counts as the first step).
+  function stepEnd(index, step) {
+    return (Math.floor(Math.max(0, index) / step) + 1) * step;
+  }
+
+  // The same movement with every step of a loop covering the same distance (a
+  // filmed left and right step differ by a few percent), so stopping after
+  // any number of steps lands exactly where it was planned.
+  function evenSteps(dx, step) {
+    const mean = (clipDistance(dx) * step) / dx.length;
+    return dx.map((d, i) => {
+      const end = stepEnd(i, step);
+      return (d * mean) / remainingDistance(dx, end - step - 1, end);
+    });
+  }
+
+  // Movement for turn_walk: none for the first `turnFrames`, then walk_start
+  // from frame `from`, covering in all what walk_start covers by itself.
+  function turnWalkMotion(start, turnFrames, from) {
+    const walk = start.slice(from);
+    const k = clipDistance(start) / walk.reduce((a, b) => a + b, 0);
+    return [...new Array(turnFrames).fill(0), ...walk.map((d) => d * k)];
   }
 
   // Whole clip (a repeat cycle when wrapFirst is given).
@@ -92,12 +117,12 @@
     return position >= range.min && position <= range.max;
   }
 
-  // Decide whether the current walk_loop cycle should be the last one.
-  //   remaining: distance still to cover in the current cycle
+  // Decide whether the current step of the walk should be the last one.
+  //   remaining: distance still to cover in the current step
   //   aheadIsWall: true when there is no screen to walk onto in that direction
   // Never ends a walk where she would stop half off-screen; if the side ahead
   // leads to another screen she keeps going and crosses instead.
-  //   target (optional): walking to a spot; end on whichever cycle stops
+  //   target (optional): walking to a spot; end on whichever step stops
   //   her closest to it.
   function shouldEndWalk({ cx, dir, range, aheadIsWall, remaining, loopDist, stopDist, cyclesLeft, wantStop, target = null }) {
     const endIfLast = cx + dir * (remaining + stopDist);
@@ -212,7 +237,7 @@
     return best;
   }
 
-  // Whole cycles (n) and stride factor (f, within [fMin, fMax]) that carry her
+  // Whole steps (n) and stride factor (f, within [fMin, fMax]) that carry her
   // closest to `dist` away, when `ahead` is what start and stop still cover.
   // Never further than `max`. Returns null if she cannot stop that soon.
   function stridePlan({ dist, max, ahead, loop, fMin, fMax }) {
@@ -326,6 +351,9 @@
     pickAction,
     stepDistance,
     remainingDistance,
+    stepEnd,
+    evenSteps,
+    turnWalkMotion,
     clipDistance,
     walkRange,
     shouldEndWalk,

@@ -118,8 +118,10 @@ class FakePlayer {
     }
   }
 
-  endLoop() {
-    if (this.active) this.active.loop = false;
+  endLoop(beforeFrame = null) {
+    if (!this.active) return;
+    if (beforeFrame === null) this.active.loop = false;
+    else this.active.stopBefore = beforeFrame;
   }
 
   setRate(rate) {
@@ -196,6 +198,10 @@ class FakePlayer {
         if (a.done) return;
         let next = a.index + 1;
         let wrapped = false;
+        if (next === a.stopBefore) {
+          this.finish(a, null);
+          return;
+        }
         if (next >= frames) {
           if (!a.loop) {
             this.finish(a, null);
@@ -343,9 +349,11 @@ test('walks stay on screen and turn around at the edges', async () => {
   Object.defineProperty(t.behaviour, 'dir', {
     get: () => dir,
     set: (v) => {
-      // Allowed: during the squash turn, or as the turn clip finishes.
-      const justTurned = !t.player.playing && t.player.history[t.player.history.length - 1] === 'turn';
-      if (v !== dir && !t.player.turning && !justTurned) instantFlips.push(t.player.history.length);
+      // Allowed: during the squash turn, or on the first frame of a turn
+      // clip (they start with her facing backwards).
+      const a = t.player.active;
+      const turning = a && a.index === -1 && manifest.clips[a.name].startsFlipped;
+      if (v !== dir && !t.player.turning && !turning) instantFlips.push(t.player.history.length);
       dir = v;
     },
   });
@@ -353,10 +361,10 @@ test('walks stay on screen and turn around at the edges', async () => {
   t.stop();
   assert.deepEqual(t.errors, []);
   assert.deepEqual(instantFlips, [], 'she flipped without turning');
-  assert.ok(t.player.history.includes('turn'), 'used the turn clip');
+  assert.ok(t.player.history.includes('turn') || t.player.history.includes('turn_walk'), 'used the turn clips');
   assert.equal(t.player.history.includes('(turn)'), false, 'no squash-flip when the clip exists');
   // A turn only ever happens while standing: never inside a walk.
-  assert.doesNotMatch(t.player.history.join(' '), /walk_start turn|walk_loop turn/);
+  assert.doesNotMatch(t.player.history.join(' '), /(walk_start|turn_walk|walk_loop) turn/);
   for (const p of t.positions) assert.ok(inRange(p), `off screen: ${JSON.stringify(p)}`);
   // She must have used both directions.
   assert.ok(t.positions.some((p) => p.dir > 0) && t.positions.some((p) => p.dir < 0));
@@ -375,7 +383,7 @@ test('never plays the same non-walk action twice in a row', async () => {
 });
 
 test('a click while walking finishes the cycle, stops, then plays happy', async () => {
-  const t = setup({ config: { weights: { walk: 1 }, walkLoops: [6, 6] }, xFraction: 0.5, layout: makeLayout(1, 4000) });
+  const t = setup({ config: { weights: { walk: 1 }, walkSteps: [12, 12] }, xFraction: 0.5, layout: makeLayout(1, 4000) });
   await t.player.next('walk_loop');
   t.behaviour.click();
   await t.player.next('happy');
@@ -863,7 +871,7 @@ test('zoomies from the middle of a screen: she trots to one end, then dashes acr
   await until(() => seen.some((c) => c.name === 'run_stop'), 8000);
   t.stop();
   assert.deepEqual(t.errors, []);
-  assert.match(seen.map((c) => c.name).join(' '), /walk_start .*run_start/);
+  assert.match(seen.map((c) => c.name).join(' '), /(walk_start|turn_walk) .*run_start/);
 });
 
 test('zoomies need room: on a small screen with no neighbours she play-bows instead', async () => {
@@ -1421,24 +1429,84 @@ test('she turns round quicker when you ask for her, and at her own pace otherwis
   const C = globalThis.LuluConfig;
   const t = setup({ config: still, layout: makeLayout(1, 2000), xFraction: 0.8 });
   await until(() => t.behaviour.onNotify);
+  const looping = t.player.next('walk_loop');
   t.behaviour.command('come', { x: 500 });
-  await until(() => t.player.history.includes('walk_start'));
+  await looping;
   t.stop();
-  assert.equal(t.player.history[0], 'turn');
-  assert.deepEqual(t.player.hurries[0], { name: 'turn', at: -1, rate: C.hurryRates.turn });
+  assert.equal(t.player.history.join(' '), 'turn_walk walk_loop', 'straight from the turn into the walk');
+  assert.equal(t.player.rates[0], C.hurryRates.turn);
+  assert.equal(t.player.rateChanges.at(-1).rate, C.briskWalkRate, 'at walking speed once she walks');
   assert.equal(t.behaviour.dir, -1);
 
   const u = setup({ config: still, layout: makeLayout(1, 2000), xFraction: 0.9 });
   await until(() => u.behaviour.onNotify);
   u.behaviour.pending = { type: 'walk' };
   u.behaviour.notify();
-  await u.player.atFrame('turn', 30);
-  assert.equal(u.player.hurries, undefined);
+  await u.player.atFrame('turn_walk', 30);
+  assert.equal(u.player.rates[0], C.turnClipRate);
+  assert.equal(u.player.rateChanges, undefined);
   u.behaviour.click(); // now you want her: the rest of the turn hurries
+  assert.deepEqual(u.player.rateChanges, [{ name: 'turn_walk', rate: C.hurryRates.turn }]);
   await until(() => u.player.history.includes('happy'));
   u.stop();
-  assert.equal(u.player.hurries[0].name, 'turn');
   assert.equal(u.behaviour.dir, -1, 'she ends up facing the new way');
+});
+
+test('turning into a walk carries her exactly as far as setting off without a turn', async () => {
+  const gone = [];
+  for (const [dir, first] of [[1, 'walk_start'], [-1, 'turn_walk']]) {
+    const t = setup({ config: still, layout: makeLayout(1, 3000), xFraction: 0.5 });
+    await until(() => t.behaviour.onNotify);
+    const from = t.behaviour.cx;
+    const looping = t.player.next('walk_loop');
+    t.behaviour.command('come', { x: from + dir * 1100 });
+    await looping;
+    gone.push((t.behaviour.cx - from) * dir);
+    t.stop();
+    assert.equal(t.player.history[0], first);
+    assert.deepEqual(t.errors, []);
+  }
+  assert.ok(Math.abs(gone[0] - gone[1]) < 0.01 * gone[0] + 12, gone.join(' and '));
+});
+
+test('picked up while turning: before she has come round she faces the old way, after that the new way', async () => {
+  for (const [frame, dir] of [[20, 1], [50, -1]]) {
+    const t = setup({ config: still, layout: makeLayout(1, 3000), xFraction: 0.5 });
+    await until(() => t.behaviour.onNotify);
+    t.behaviour.command('come', { x: 300 });
+    await t.player.atFrame('turn_walk', frame);
+    t.player.stop();
+    await new Promise(setImmediate);
+    assert.equal(t.behaviour.dir, dir, `at frame ${frame}`);
+    t.stop();
+  }
+});
+
+test('come here: within a few steps she lands near the mouse with hardly any stretching', async () => {
+  let shortStops = 0;
+  for (let gap = 380; gap <= 1500; gap += 80) {
+    const t = setup({ config: still, layout: makeLayout(1, 2600), xFraction: 0.1 });
+    await until(() => t.behaviour.onNotify);
+    const x = t.behaviour.cx + gap * t.behaviour.layout.scale;
+    let steps = 0;
+    const walkFrame = t.behaviour.walkFrame.bind(t.behaviour);
+    let stretch = 1;
+    t.behaviour.walkFrame = (phase, f) => {
+      stretch = t.behaviour.walk.strideScale;
+      if (phase === 'loop') steps += 1;
+      walkFrame(phase, f);
+    };
+    const looked = t.player.next('look');
+    t.behaviour.command('come', { x });
+    await looked;
+    const off = Math.abs(t.behaviour.cx - x) / t.behaviour.layout.scale;
+    t.stop();
+    assert.ok(stretch >= 0.9 && stretch <= 1.1, `stretched ${stretch} for ${gap}`);
+    assert.ok(off < 40, `${off} px off for ${gap}`);
+    assert.equal(steps % 13, 0, 'whole steps');
+    if (steps % 26 === 13) shortStops += 1;
+  }
+  assert.ok(shortStops > 0, 'sometimes she stops after a step with the other leg');
 });
 
 test('energy: calm rests more and moves less, playful the other way; normal changes nothing', () => {

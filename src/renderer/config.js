@@ -56,7 +56,7 @@
     // "Come here": her stride may stretch or shorten this much so she stops at
     // the mouse. Called again within comeSamePx (at Large) of where she is
     // already heading, she just carries on.
-    comeStrideRange: [0.82, 1.18],
+    comeStrideRange: [0.9, 1.1],
     comeSamePx: 60,
     headTiltShare: 0.4, // noticing you: head tilt instead of a look
     rollOverShare: 0.35, // petting: roll over for a belly rub instead of a wag
@@ -110,7 +110,7 @@
     // strideRange for that walk. The bowl stays this far from screen edges.
     thirstClipPx: 5000,
     drinkWeight: 5,
-    strideRange: [0.88, 1.12],
+    strideRange: [0.9, 1.1],
     bowlEdgePx: 40,
     treatEatFrom: 1.6,
 
@@ -133,9 +133,9 @@
     snowFlakesPer100Px: 4,
     snowCheckMs: 10 * 60 * 1000, // how often 'auto' checks the date
     treatEatTo: 2.7,
-    // Walk cycles per walk. Her real stride is long (about 322 px per cycle
-    // at Large), so a few cycles already cover a good stretch of screen.
-    walkLoops: [1, 3],
+    // Steps per walk. Her real stride is long (about 161 px per step at
+    // Large), so a few already cover a good stretch of screen.
+    walkSteps: [2, 6],
     napSeconds: [30, 120],
     // Share of walks that head off to the next screen (when there is one).
     tripChance: 0.25,

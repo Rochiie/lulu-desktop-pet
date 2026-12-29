@@ -11,7 +11,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const electron = require('electron');
 
-const SCENARIOS = ['treat', 'click-while-eating', 'clicks', 'squeak', 'unloaded'];
+const SCENARIOS = ['treat', 'click-while-eating', 'clicks', 'squeak', 'unloaded', 'turn'];
 const TIMEOUT_MS = 28000;
 
 let data;
@@ -82,6 +82,23 @@ test('clicked while eating, she finishes the treat, then wags once', { timeout: 
 test('several quick clicks are one wag, not a wag that keeps restarting', { timeout: TIMEOUT_MS + 1000 }, async () => {
   const r = await result('clicks');
   assert.deepEqual(r.clips, ['happy']);
+});
+
+test('called from behind, she turns straight into a walk without a jump', { timeout: TIMEOUT_MS + 1000 }, async () => {
+  const { shown, clips, to } = await result('turn');
+  assert.deepEqual(clips, ['turn_walk', 'walk_loop', 'walk_stop', 'look']);
+  const walked = shown.filter((s) => s.clip !== 'look');
+  // The first frames of turn_walk show her facing backwards, so she must be
+  // drawn the new way round from the very first one.
+  assert.ok(walked.every((s) => s.dir === 1), 'never drawn the wrong way round');
+  walked.forEach((s, i) => {
+    if (i === 0) return;
+    const step = s.cx - walked[i - 1].cx;
+    assert.ok(step >= -0.01 && step < 45, `moved ${step} px at ${s.clip} ${s.frame}`);
+  });
+  const lastLoop = shown.filter((s) => s.clip === 'walk_loop').at(-1);
+  assert.ok(lastLoop.frame === 12 || lastLoop.frame === 25, `stopped after loop frame ${lastLoop.frame}`);
+  assert.ok(Math.abs(shown.at(-1).cx - to) < 40, `${shown.at(-1).cx} for ${to}`);
 });
 
 test('the squeak is two chirps, the second softer, then silence', { timeout: TIMEOUT_MS + 1000 }, async () => {

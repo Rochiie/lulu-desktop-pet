@@ -31,6 +31,7 @@
   // loaded as soon as the clip before them plays.
   const FOLLOWED_BY = Object.freeze({
     walk_start: ['walk_loop', 'walk_stop'],
+    turn_walk: ['walk_loop', 'walk_stop'],
     walk_loop: ['walk_stop'],
     run_start: ['run_loop', 'run_stop'],
     run_loop: ['run_stop'],
@@ -494,7 +495,7 @@
         const a = {
           name, video, onFrame, resolve, reject, rate,
           frames: this.manifest.clips[name].frames,
-          lastIndex: -1, lastShownAt: 0, callbackId: null, watchId: null, done: false,
+          lastIndex: -1, lastShownAt: 0, callbackId: null, watchId: null, done: false, stopBefore: null,
         };
         a.onEnded = () => this._ended(a);
         a.onError = () => this._finish(a, new Error(`Playback of ${name} failed (${mediaErrorText(video)})`));
@@ -510,9 +511,14 @@
       });
     }
 
-    // Let a looping clip finish its current cycle and then end.
-    endLoop() {
-      if (this.active) this.active.video.loop = false;
+    // Let a looping clip finish its current cycle and then end; or, given a
+    // frame it has not reached yet in this cycle, end where that frame would
+    // have been shown (the next clip's first frame takes its place).
+    endLoop(beforeFrame = null) {
+      const a = this.active;
+      if (!a) return;
+      if (beforeFrame === null) a.video.loop = false;
+      else a.stopBefore = beforeFrame;
     }
 
     // Ends the playing clip early, at the next of its exitFrames (frames where
@@ -1212,6 +1218,13 @@
       if (index !== a.lastIndex) {
         const wrapped = a.lastIndex !== -1 && index < a.lastIndex;
         try {
+          if (a.stopBefore !== null && (wrapped || index >= a.stopBefore)) {
+            // Account for the last frame before it if that was never reported.
+            const last = a.stopBefore - 1;
+            if (a.onFrame && a.lastIndex < last) a.onFrame({ prevIndex: a.lastIndex, index: last, wrapped: false, frames: a.frames });
+            this._finish(a, null);
+            return;
+          }
           if (a.onFrame) a.onFrame({ prevIndex: a.lastIndex, index, wrapped, frames: a.frames });
           a.lastIndex = index;
           a.lastShownAt = now;

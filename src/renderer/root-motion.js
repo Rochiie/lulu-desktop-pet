@@ -17,6 +17,13 @@
   'use strict';
 
   root.LuluRootMotion = Object.freeze({
+    // walk_loop is two steps, one with each front leg, that look the same from
+    // the side: frame 13 matches frame 0, so walk_stop can take over at either
+    // (measured: closer than two ordinary neighbouring frames).
+    step: 13,
+    // turn_walk: she turns on the spot, then walk_start takes over from this
+    // frame of its own (see tools/recut-clips.js).
+    turnWalkFrom: 16,
     // Walking (the walk_* clips):
     start: Object.freeze([
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.25, 0.5, 0.75, 1.25, 1.5, 2.25, 2.5, 3, 3.25,

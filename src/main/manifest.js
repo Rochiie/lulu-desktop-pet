@@ -46,7 +46,9 @@ function validateManifest(m) {
     if (!clip || typeof clip.file !== 'string' || !/^[\w.-]+\.webm$/.test(clip.file)) fail(`clip "${name}" needs a .webm file name`);
     if (!hasPose(clip.startPose) || !hasPose(clip.endPose)) fail(`clip "${name}" needs startPose/endPose from "poses"`);
     if (!(Number.isInteger(clip.frames) && clip.frames > 0)) fail(`clip "${name}" needs a frame count`);
-    if ('flipsFacing' in clip && typeof clip.flipsFacing !== 'boolean') fail(`clip "${name}": flipsFacing must be true or false`);
+    for (const key of ['flipsFacing', 'startsFlipped']) {
+      if (key in clip && typeof clip[key] !== 'boolean') fail(`clip "${name}": ${key} must be true or false`);
+    }
   }
   for (const [name, clip] of Object.entries(m.clips)) {
     if (!('exitFrames' in clip)) continue;

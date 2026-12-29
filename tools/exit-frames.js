@@ -20,7 +20,7 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const MANIFEST = path.join(ROOT, 'assets', 'manifest.json');
 const SKIP = new Set([
-  'walk_start', 'walk_loop', 'run_start', 'run_loop',
+  'walk_start', 'turn_walk', 'walk_loop', 'run_start', 'run_loop',
   'pickup_lift', 'pickup_held', 'pickup_down', 'stand_idle',
 ]);
 const MAX_DIFF = 0.08; // share of her outline that may differ from the pose

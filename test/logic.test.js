@@ -76,6 +76,20 @@ test('walkRange on a tiny screen collapses to the middle', () => {
 
 const base = { range: { min: 200, max: 800 }, loopDist: 100, stopDist: 80, remaining: 100 };
 
+test('evenSteps gives each step of a loop the same length without changing the total', () => {
+  const even = L.evenSteps([2, 1, 1, 3, 2, 3], 3);
+  assert.deepEqual(even.map((d) => Math.round(d * 1000) / 1000), [3, 1.5, 1.5, 2.25, 1.5, 2.25]);
+  assert.deepEqual([-1, 0, 2, 3, 5].map((i) => L.stepEnd(i, 3)), [3, 3, 3, 6, 6]);
+  assert.equal(L.remainingDistance(even, 0, 3), 3);
+});
+
+test('turnWalkMotion stands still while turning, then covers all of walk_start', () => {
+  const dx = L.turnWalkMotion([0, 1, 2, 3], 5, 2);
+  assert.deepEqual(dx.slice(0, 5), [0, 0, 0, 0, 0]);
+  assert.equal(dx.length, 7);
+  assert.ok(Math.abs(dx.reduce((a, b) => a + b, 0) - 6) < 1e-9);
+});
+
 test('shouldEndWalk ends early before a wall', () => {
   // After this cycle + one more + stop she would be at 400 + 280 = 680 + 100 > 800? no: 400+100+80+100 = 680, fine.
   const ok = L.shouldEndWalk({ ...base, cx: 400, dir: 1, aheadIsWall: true, cyclesLeft: 5, wantStop: false });

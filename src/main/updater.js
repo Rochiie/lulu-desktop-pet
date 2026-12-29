@@ -3,7 +3,8 @@
 // Self-updating from GitHub Releases, in the installed app only.
 // Lulu checks a minute after start and then every 6 hours. A new version
 // downloads quietly in the background and installs the next time Lulu quits,
-// or straight away from "Restart to update" in her menu.
+// or straight away from "Restart to update" in her menu. She keeps checking
+// while one is waiting, so a newer one takes its place.
 
 const FIRST_CHECK_DELAY_MS = 60 * 1000;
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
@@ -36,16 +37,30 @@ function createUpdater({ app, log, onChange, notify, loadUpdater = () => require
     onChange();
   };
 
-  autoUpdater.on('checking-for-update', () => set({ status: 'checking' }));
+  // Is this the update that is already downloaded and waiting?
+  const waiting = (info) => state.status === 'ready' && info.version === state.version;
+  autoUpdater.on('checking-for-update', () => {
+    if (state.status !== 'ready') set({ status: 'checking' });
+  });
   autoUpdater.on('update-available', (info) => {
+    if (waiting(info)) return;
     if (state.manual) notify(`Downloading Lulu ${info.version}…`);
     set({ status: 'downloading', version: info.version });
   });
   autoUpdater.on('update-not-available', () => {
+    if (state.status === 'ready') {
+      set({ manual: false });
+      return;
+    }
     if (state.manual) notify(`Lulu is up to date (version ${app.getVersion()}).`);
     set({ status: 'idle', manual: false });
   });
   autoUpdater.on('update-downloaded', (info) => {
+    if (waiting(info)) {
+      if (state.manual) notify(`Lulu ${info.version} is already downloaded. Choose "Restart to update" to install it.`);
+      set({ manual: false });
+      return;
+    }
     notify(`Lulu ${info.version} is ready. It installs next time Lulu restarts, or choose "Restart to update" in her menu.`);
     set({ status: 'ready', version: info.version, manual: false });
   });
@@ -57,11 +72,7 @@ function createUpdater({ app, log, onChange, notify, loadUpdater = () => require
   });
 
   function check(manual) {
-    if (state.status === 'ready') {
-      if (manual) notify(`Lulu ${state.version} is already downloaded. Choose "Restart to update" to install it.`);
-      return;
-    }
-    if (state.status !== 'idle') return; // a check or download is already running
+    if (state.status !== 'idle' && state.status !== 'ready') return; // a check or download is already running
     state.manual = manual;
     // Failures are reported through the 'error' event above.
     autoUpdater.checkForUpdates().catch(() => {});

@@ -19,6 +19,8 @@
   const TRICKS = Object.freeze(['head_tilt', 'play', 'roll_over', 'paw', 'beg', 'spin', 'yawn', 'scratch', 'dig']);
   const PICKUP_CLIPS = Object.freeze(['pickup_lift', 'pickup_held', 'pickup_down']);
   const GAZE_CLIPS = Object.freeze(['gaze_in', 'gaze_loop', 'gaze_out']);
+  const TURN_HALFWAY = 36; // frame of the turn clips where she faces the camera
+  const TURN_EASE_FRAMES = 8;
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   class Behaviour {
@@ -100,10 +102,24 @@
       this.cx = L.clamp(this.cx, r.min, r.max);
     }
 
-    // Root motion (clip pixels per frame) for a gait. The run's is eased off
-    // at gallop speed (see config.runSpeedShare).
+    // Root motion (clip pixels per frame) for a gait, by phase, and how many
+    // frames of the loop make one step (she can stop after any step). The
+    // run's is eased off at gallop speed (see config.runSpeedShare).
     motion(gait) {
-      if (gait !== 'run') return RM;
+      if (gait !== 'run') {
+        if (!this.walkMotion) {
+          const turn = this.manifest.clips.turn_walk;
+          const from = RM.turnWalkFrom;
+          this.walkMotion = {
+            start: RM.start,
+            loop: L.evenSteps(RM.loop, RM.step),
+            stop: RM.stop,
+            step: RM.step,
+            turn: turn ? L.turnWalkMotion(RM.start, turn.frames - (RM.start.length - from), from) : null,
+          };
+        }
+        return this.walkMotion;
+      }
       if (!this.runMotion) {
         const { runFullSpeedBelow: v0, runSpeedShare: c } = this.config;
         const ease = (v) => (v <= v0 ? v : v0 + (v - v0) * c);
@@ -111,18 +127,19 @@
           start: RM.run.start.map(ease),
           loop: RM.run.loop.map(ease),
           stop: RM.run.stop.map(ease),
+          step: RM.run.loop.length,
         };
       }
       return this.runMotion;
     }
 
-    // How far each clip of a gait carries her, in window pixels.
+    // How far each clip of a gait carries her, in window pixels (loop: per step).
     distances(gait = 'walk') {
       const s = this.layout.scale;
       const m = this.motion(gait);
       return {
         start: L.clipDistance(m.start) * s,
-        loop: L.clipDistance(m.loop) * s,
+        loop: (L.clipDistance(m.loop) * s * m.step) / m.loop.length,
         stop: L.clipDistance(m.stop) * s,
       };
     }
@@ -282,9 +299,9 @@
       if (!plan) return null;
       const W = this.distances('walk');
       const frames = (gait, phase) => this.manifest.clips[GAITS[gait][phase]].frames;
-      const run = frames('run', 'start') + plan.n * frames('run', 'loop') + frames('run', 'stop');
-      const cycles = Math.max(0, (Math.abs(x - this.cx) - W.start - W.stop) / W.loop);
-      const walk = (frames('walk', 'start') + cycles * frames('walk', 'loop') + frames('walk', 'stop'))
+      const run = frames('run', 'start') + plan.n * this.motion('run').step + frames('run', 'stop');
+      const steps = Math.max(0, (Math.abs(x - this.cx) - W.start - W.stop) / W.loop);
+      const walk = (frames('walk', 'start') + steps * this.motion('walk').step + frames('walk', 'stop'))
         / (this.pace * this.config.briskWalkRate);
       return run < walk * this.config.runIfFaster ? { gait: 'run', strideScale: plan.f } : null;
     }
@@ -317,13 +334,21 @@
       if (!w || w.ending || w.phase === 'stop') return false;
       const sc = this.layout.scale;
       const D = this.distances(w.gait);
-      const plan = this.strideTo(target, this.dir, L.remainingDistance(this.motion(w.gait)[w.phase], w.index) * sc + D.stop, D.loop);
+      const plan = this.strideTo(target, this.dir, this.restOfStep(w.index) * sc + D.stop, D.loop);
       if (!plan || plan.miss > this.config.comeSamePx * sc) return false;
       this.comeX = target;
       w.target = target;
       w.strideScale = plan.f;
       if (w.phase === 'loop') this.reconsiderWalk(null);
       return true;
+    }
+
+    // Clip pixels from frame `index` of the walk to where she could next stop:
+    // the end of this step, or of walk_start.
+    restOfStep(index) {
+      const w = this.walk;
+      const m = this.motion(w.gait);
+      return L.remainingDistance(m[w.phase], index, w.phase === 'loop' ? L.stepEnd(index, m.step) : undefined);
     }
 
     // Strides that take her to window x, walking in direction dir.
@@ -601,6 +626,11 @@
     hurry() {
       if (!this.player.playing || this.dragging || this.carrying) return;
       const rates = this.config.hurryRates;
+      if (this.walk && this.walk.phase === 'turn') {
+        // Turning into a walk: only the turn hurries (see walkFrame()).
+        if (this.walk.index < this.turnFrames() - TURN_EASE_FRAMES) this.setTurnRate(rates.turn);
+        return;
+      }
       const rate = rates[this.player.playing] || rates.default;
       if (this.eating) this.player.setRate(rate); // she eats up first (see eatTreat())
       else this.player.cutShort(rate);
@@ -1353,7 +1383,9 @@
           if (!fits(dir)) return false;
         }
       }
-      await this.turnTo(dir, { eager: brisk }); // turn only while standing
+      // Turn only while standing: straight on into the walk, if she can.
+      const turning = dir !== this.dir && gait === 'walk' && this.hasClip('turn_walk');
+      if (!turning) await this.turnTo(dir, { eager: brisk });
 
       const w = {
         gait,
@@ -1361,16 +1393,18 @@
         target,
         follow,
         strideScale,
-        cyclesLeft: target !== null ? Infinity : L.randInt(this.rng, ...(run ? this.config.runLoops : this.config.walkLoops)),
+        stepsLeft: target !== null ? Infinity : L.randInt(this.rng, ...(run ? this.config.runLoops : this.config.walkSteps)),
         hitWall: false,
         ending: false,
         loopIndex: -1,
-        phase: 'start',
+        phase: turning ? 'turn' : 'start',
         index: -1,
+        rate,
       };
       this.walk = w;
       try {
-        await this.playClip(clips.start, { rate, onFrame: (f) => this.walkFrame('start', f) });
+        if (turning) await this.turnIntoWalk(dir, { eager: brisk });
+        else await this.playClip(clips.start, { rate, onFrame: (f) => this.walkFrame('start', f) });
         if (!this.stopRightAfterStart()) {
           const looping = this.playClip(clips.loop, {
             loop: true, rate, onFrame: (f) => this.walkFrame('loop', f),
@@ -1400,6 +1434,13 @@
       if (dir === this.dir) return;
       this.player.showPose('stand');
       const clip = this.manifest.clips.turn;
+      if (clip && clip.startsFlipped) {
+        await this.flipAsItStarts(dir, (onFrame) => this.playClip('turn', {
+          rate: this.config.turnClipRate, hurried: eager || this.urgent(), onFrame,
+        }));
+        this.player.showPose('stand');
+        return;
+      }
       if (clip && clip.flipsFacing) {
         await this.playClip('turn', { rate: this.config.turnClipRate, hurried: eager || this.urgent() });
         this.dir = dir;
@@ -1417,12 +1458,58 @@
       this.player.showPose('stand');
     }
 
+    // For clips that start with her facing backwards ("startsFlipped"): her
+    // facing changes as the first frame is shown, which looks the same, and
+    // from then on she faces the way the clip is taking her. Stopped (picked
+    // up) before she has come round, she faces the old way again.
+    async flipAsItStarts(dir, play) {
+      const old = this.dir;
+      let index = -1;
+      try {
+        await play((f) => {
+          this.dir = dir;
+          index = f.index;
+        });
+      } catch (err) {
+        if (err instanceof Interrupt && index < TURN_HALFWAY) this.dir = old;
+        throw err;
+      }
+    }
+
+    // Frames of turn_walk before the walk takes over.
+    turnFrames() {
+      return this.manifest.clips.turn_walk.frames - (RM.start.length - RM.turnWalkFrom);
+    }
+
+    setTurnRate(rate) {
+      this.walk.turnRate = rate;
+      this.player.setRate(rate);
+    }
+
+    // Turns round and walks off in one go (instead of walk_start).
+    async turnIntoWalk(dir, { eager }) {
+      const w = this.walk;
+      w.turnRate = eager || this.urgent() ? this.config.hurryRates.turn : this.config.turnClipRate;
+      await this.flipAsItStarts(dir, (flip) => this.playClip('turn_walk', {
+        rate: w.turnRate,
+        hurried: false,
+        onFrame: (f) => {
+          flip(f);
+          this.walkFrame('turn', f);
+          // From turning speed to walking speed over the last few frames.
+          const t = (f.index - (this.turnFrames() - TURN_EASE_FRAMES)) / TURN_EASE_FRAMES;
+          const before = (f.prevIndex - (this.turnFrames() - TURN_EASE_FRAMES)) / TURN_EASE_FRAMES;
+          if (t > 0 && before < 1) this.player.setRate(w.turnRate + (w.rate - w.turnRate) * Math.min(1, t));
+        },
+      }));
+    }
+
     // Move her by exactly the distance the animation covered since the last
     // frame, so her feet stay planted.
     walkFrame(phase, f) {
       const gait = this.walk ? this.walk.gait : 'walk';
       const dx = this.motion(gait)[phase];
-      if (dx.length !== f.frames) throw new Error(`Root motion for ${GAITS[gait][phase]} has ${dx.length} entries, clip has ${f.frames} frames`);
+      if (dx.length !== f.frames) throw new Error(`Root motion for ${gait} ${phase} has ${dx.length} entries, clip has ${f.frames} frames`);
       const stride = this.walk ? this.walk.strideScale : 1;
       const d = L.stepDistance(dx, f.prevIndex, f.index, f.wrapped) * stride;
       this.cx += this.dir * d * this.layout.scale;
@@ -1430,15 +1517,16 @@
       if (this.walk) Object.assign(this.walk, { phase, index: f.index });
       if (phase !== 'loop' || !this.walk) return;
       this.walk.loopIndex = f.index;
-      if (f.wrapped) {
-        this.walk.cyclesLeft -= 1;
+      const { step } = this.motion(gait);
+      if (f.wrapped || (f.prevIndex >= 0 && L.stepEnd(f.prevIndex, step) !== L.stepEnd(f.index, step))) {
+        this.walk.stepsLeft -= 1;
         this.reconsiderWalk(f.index);
       }
       this.checkCrossing();
     }
 
     // At the end of walk_start: stop straight away only if asked to (or if
-    // a wall leaves no room for a full cycle).
+    // a wall leaves no room for another step).
     stopRightAfterStart() {
       const D = this.distances(this.walk.gait);
       const k = this.walk.strideScale;
@@ -1451,25 +1539,28 @@
       return r.end;
     }
 
-    // Called at the start of each walk cycle and whenever a request arrives.
+    // Called at the start of each step and whenever a request arrives.
     // index: the walk_loop frame just shown (-1 before the first); null = latest.
     reconsiderWalk(index) {
       const w = this.walk;
       if (!w || w.ending) return;
       const D = this.distances(w.gait);
       const k = w.strideScale;
-      const remaining = L.remainingDistance(this.motion(w.gait).loop, index === null ? w.loopIndex : index) * this.layout.scale * k;
+      const at = index === null ? w.loopIndex : index;
+      const { loop, step } = this.motion(w.gait);
+      const end = L.stepEnd(at, step);
+      const remaining = L.remainingDistance(loop, at, end) * this.layout.scale * k;
       const r = L.shouldEndWalk({
         cx: this.cx, dir: this.dir, range: this.range(), aheadIsWall: this.aheadIsWall(),
         remaining, loopDist: D.loop * k, stopDist: D.stop * k,
-        cyclesLeft: w.trip ? Infinity : w.cyclesLeft,
+        cyclesLeft: w.trip ? Infinity : w.stepsLeft,
         wantStop: this.pending !== null || (this.fetchToy && w.target === null),
         target: w.target,
       });
       if (r.end) {
         w.ending = true;
         w.hitWall = r.hitWall;
-        this.player.endLoop();
+        this.player.endLoop(end < loop.length ? end : null);
       }
     }
 
@@ -1495,9 +1586,9 @@
                 // Following the mouse: keep going until she reaches it.
                 w.follow = true;
                 w.target = this.followTarget();
-                w.cyclesLeft = Infinity;
+                w.stepsLeft = Infinity;
               } else {
-                w.cyclesLeft = L.randInt(this.rng, 1, 3);
+                w.stepsLeft = L.randInt(this.rng, 2, 6);
               }
             } else {
               this.clampIntoView();

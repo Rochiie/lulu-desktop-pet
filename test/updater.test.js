@@ -8,13 +8,14 @@ const { buildMenuTemplate } = require('../src/main/menu');
 
 function setup({ packaged = true, checkResult = 'none' } = {}) {
   const fake = new EventEmitter();
+  fake.latest = '1.3.0';
   fake.checks = 0;
   fake.installs = [];
   fake.checkForUpdates = async () => {
     fake.checks += 1;
     fake.emit('checking-for-update');
     if (checkResult === 'none') fake.emit('update-not-available', { version: '1.2.0' });
-    else if (checkResult === 'new') fake.emit('update-available', { version: '1.3.0' });
+    else if (checkResult === 'new') fake.emit('update-available', { version: fake.latest });
     else if (checkResult === 'fail') {
       const err = new Error('offline');
       fake.emit('error', err);
@@ -55,9 +56,30 @@ test('new version downloads, then offers restart to update', async () => {
   assert.match(t.notes.at(-1), /1\.3\.0 is ready/);
   t.u.installNow();
   assert.deepEqual(t.fake.installs, [[true, true]]);
-  // Checking again does not start another download.
+  // Checking again: the same one is still waiting, and she says so.
   t.u.checkNow();
-  assert.equal(t.fake.checks, 1);
+  await new Promise(setImmediate);
+  t.fake.emit('update-downloaded', { version: '1.3.0' }); // found in its cache
+  assert.equal(t.u.status, 'ready');
+  assert.match(t.notes.at(-1), /already downloaded/);
+  t.u.stop();
+});
+
+test('a newer version takes the place of the one waiting to be installed', async () => {
+  const t = setup({ checkResult: 'new' });
+  t.fake.checkForUpdates();
+  t.fake.emit('update-downloaded', { version: '1.3.0' });
+  const said = t.notes.length;
+  t.fake.checkForUpdates(); // nothing newer yet: not a word
+  t.fake.emit('update-downloaded', { version: '1.3.0' });
+  assert.equal(t.notes.length, said);
+  t.fake.latest = '1.4.0';
+  t.fake.checkForUpdates();
+  assert.equal(t.u.status, 'downloading');
+  t.fake.emit('update-downloaded', { version: '1.4.0' });
+  assert.equal(t.u.status, 'ready');
+  assert.equal(t.u.version, '1.4.0');
+  assert.match(t.notes.at(-1), /1\.4\.0 is ready/);
   t.u.stop();
 });
 

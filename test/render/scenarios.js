@@ -76,6 +76,25 @@ async function runScenario(name) {
     await until(() => playing('sit', 40), 'her to sit');
     return seen;
   }
+  if (name === 'turn') {
+    // Called from behind: she turns straight into a walk that stops after an
+    // odd number of steps. What is shown, frame by frame:
+    seen.shown = [];
+    player.draw = () => {
+      draw();
+      const a = player.active;
+      if (!a) return;
+      const last = seen.shown.at(-1);
+      if (last && last.clip === a.name && last.frame === a.lastIndex) return;
+      seen.shown.push({ clip: a.name, frame: a.lastIndex, dir: behaviour.dir, cx: behaviour.cx, at: performance.now() });
+    };
+    seen.from = behaviour.cx;
+    seen.to = behaviour.cx + 700;
+    behaviour.dir = -1;
+    behaviour.command('come', { x: seen.to });
+    await until(() => playing('look', 0), 'her to arrive');
+    return seen;
+  }
   if (name === 'clicks') {
     behaviour.click();
     for (let i = 0; i < 4; i += 1) {
